@@ -33,6 +33,7 @@ setup(
             'imu_checker = bluerov_core.imu_checker_node:main',
             'record_data = bluerov_core.1record_data_node:main',
             'replay_data = bluerov_core.1replay_data_node:main',
+            'replay_camera = bluerov_core.0replay_camera:main',
         ],
     },
 )
