@@ -1,15 +1,16 @@
 # BlueROV2 Core
 
-ROS 2 Jazzy localization pipeline using AprilTags for BlueROV2.
+ROS 2 Jazzy visual-inertial localization pipeline (AprilTags + MAVROS IMU + EKF) for BlueROV2.
 
 ## Key Features
-- **Specialized Modular Nodes**: The pipeline is split into 4 clear, single-purpose nodes:
+- **Specialized Modular Nodes**: The vision pipeline is split into 4 clear, single-purpose nodes:
   - `Camera1Node`: Captures the primary camera video stream from UDP port `5600` via GStreamer.
-  - `Camera2Node`: Captures the secondary camera video stream from UDP port `5604` via GStreamer (even thouht it is not used for the localization).
-  - `LocalizationNode`: Detects AprilTags (`tagStandard41h12`) and computes the 3D ROV pose using OpenCV PnP (Multi-tag SQPNP + Single-tag IPPE_SQUARE).
+  - `Camera2Node`: Captures the secondary camera video stream from UDP port `5604` via GStreamer (auxiliary inspection feed).
+  - `LocalizationNode`: Detects AprilTags (`tagStandard41h12`), computes the 3D ROV pose using OpenCV PnP (Multi-tag SQPNP + Single-tag IPPE_SQUARE), and publishes `/rov/pose_cov` with dynamic distance & tag-count covariance.
   - `AnnotatedPublisherNode`: Draws tag overlays on the video and publishes lightweight JPEG frames only when a subscriber is actively listening (0% idle CPU overhead).
-- **Zero-Copy RAM Sharing**: All 4 nodes run inside a single process (`MultiThreadedExecutor`) and exchange raw frames directly through thread-safe in-RAM ring buffers, keeping the code clean and modular with zero network or ROS serialization latency.
-- **Decoupled Launch System**: Run core localization independently in headless mode, launch Foxglove visualization on demand, or start everything together with an all-in-one master launch file.
+- **Zero-Copy RAM Sharing**: All 4 vision nodes run inside a single process (`MultiThreadedExecutor`) and exchange raw frames directly through thread-safe in-RAM ring buffers, keeping zero network or ROS serialization latency.
+- **Sensor Fusion (EKF + IMU)**: Uses `robot_localization` (`ekf_node`) to fuse AprilTag visual poses (`/rov/pose_cov`) with Pixhawk IMU telemetry via MAVROS (`/mavros/imu/data`) for smooth 30 Hz state estimation (`/rov/odometry/filtered`) even during temporary tag occlusions.
+- **Synchronized Record & Offline Replay**: Record live Camera 1 video and MAVROS IMU data simultaneously (`record_data`) and replay them offline (`replay_data`) to test the full EKF pipeline without the physical robot.
 - **Foxglove Studio Integration**: Zero-latency JPEG-compressed video streaming (960x540 downscaled) with 1MB websocket buffer limits and full 3D URDF model tracking.
 
 ---
@@ -75,24 +76,79 @@ Publishes the robot URDF model and starts the Foxglove WebSocket bridge (`ws://l
 ros2 launch bluerov_core visualization.launch.py
 ```
 
+### Option C: Full Sensor Fusion (AprilTags + MAVROS IMU + EKF)
+
+1. **Terminal 1** (MAVROS link to BlueROV2 autopilot over UDP `14550`):
+   ```bash
+   ros2 launch bluerov_core mavros.launch.py
+   ```
+   *(Optional: verify live IMU telemetry in another terminal with `ros2 run bluerov_core imu_checker`)*
+
+2. **Terminal 2** (Vision & AprilTags — disable vision TF so EKF is the sole `world -> rov` TF broadcaster):
+   ```bash
+   ros2 launch bluerov_core localization.launch.py publish_tf:=false
+   ```
+
+3. **Terminal 3** (Extended Kalman Filter — fuses `/rov/pose_cov` + `/mavros/imu/data`):
+   ```bash
+   ros2 launch bluerov_core ekf.launch.py
+   ```
+
+4. **Terminal 4** (Optional — 3D URDF & Foxglove Bridge):
+   ```bash
+   ros2 launch bluerov_core visualization.launch.py
+   ```
+
 ---
 
-## 3. Offline Testing (Using Recorded Videos)
+## 3. Recording & Offline Testing
 
-You can test and run the entire AprilTag localization & Foxglove visualization pipeline **without a physical BlueROV2**, using the pre-recorded air datasets included in the `recordings/` directory *(captured using `bluerov_core/0take_video.py`)*.
+### A. Synchronized Camera 1 + IMU Recording (on the BlueROV2)
+Records Camera 1 video (`video.mp4`), frame timestamps (`frames.csv`), and MAVROS IMU telemetry (`imu.csv`) on a common clock into `recordings/rec_<YYYYMMDD_HHMMSS>/`:
 
-The `replay_camera` node replaces the physical robot by streaming any `.mp4` file as a live H.264 RTP/UDP feed to `127.0.0.1:5600`, so the rest of the ROS 2 pipeline runs identically to live operation:
+1. **Terminal 1** (Start MAVROS):
+   ```bash
+   ros2 launch bluerov_core mavros.launch.py
+   ```
+2. **Terminal 2** (Start synchronized recorder — press `Ctrl+C` to stop & save):
+   ```bash
+   ros2 run bluerov_core record_data
+   ```
 
-1. **Terminal 1** (Start the simulated Camera 1 stream — uses the latest video in `recordings/` by default):
+### B. Full EKF Offline Replay (Camera 1 + IMU)
+Replays a recorded session synchronously — streaming H.264 UDP video to `127.0.0.1:5600` and publishing `/mavros/imu/data` — so you can test the entire EKF pipeline offline:
+
+1. **Terminal 1** (Start synchronized replayer — automatically picks the latest `recordings/rec_*` folder):
+   ```bash
+   ros2 run bluerov_core replay_data --ros-args -p loop:=true
+   ```
+   *(To specify a recording: `-p data_dir:=recordings/rec_YYYYMMDD_HHMMSS`)*
+
+2. **Terminal 2** (Vision & AprilTags with `publish_tf:=false`):
+   ```bash
+   ros2 launch bluerov_core localization.launch.py enable_cam2:=false publish_tf:=false
+   ```
+
+3. **Terminal 3** (Extended Kalman Filter):
+   ```bash
+   ros2 launch bluerov_core ekf.launch.py
+   ```
+
+4. **Terminal 4** (Optional — Foxglove Visualization):
+   ```bash
+   ros2 launch bluerov_core visualization.launch.py
+   ```
+
+### C. Camera-Only Offline Replay (Vision Only)
+You can also replay any standalone `.mp4` video *(captured with `bluerov_core/0take_video.py`)* without IMU/EKF:
+
+1. **Terminal 1** (Start simulated Camera 1 stream):
    ```bash
    ros2 run bluerov_core replay_camera --loop
    ```
-   *(To choose a specific video from the repository:)*
-   ```bash
-   ros2 run bluerov_core replay_camera --video recordings/video_tag2_only.mp4 --loop
-   ```
+   *(Or specify a file: `ros2 run bluerov_core replay_camera --video recordings/video_tag2_only.mp4 --loop`)*
 
-2. **Terminal 2** (Launch the full localization & visualization pipeline):
+2. **Terminal 2** (Launch vision & Foxglove):
    ```bash
    ros2 launch bluerov_core system.launch.py enable_cam2:=false
    ```
@@ -122,7 +178,10 @@ The `replay_camera` node replaces the physical robot by streaming any `.mp4` fil
 |---|---|---|
 | `/camera/image_annotated` | `sensor_msgs/CompressedImage` | Primary camera feed with multi-colored AprilTag overlays (on-demand) |
 | `/camera2/image_annotated` | `sensor_msgs/CompressedImage` | Secondary inspection feed with green tag outlines (on-demand) |
-| `/rov/pose` | `geometry_msgs/PoseStamped` | 6-DoF ROV pose in FLU world coordinates (published only when tags are visible) |
+| `/rov/pose` | `geometry_msgs/PoseStamped` | Raw 6-DoF AprilTag pose in FLU world coordinates (published only when tags are visible) |
+| `/rov/pose_cov` | `geometry_msgs/PoseWithCovarianceStamped` | Raw 6-DoF AprilTag pose with dynamic distance & tag-count covariance (input to EKF) |
+| `/mavros/imu/data` | `sensor_msgs/Imu` | IMU orientation, angular velocity, and linear acceleration from MAVROS / `replay_data` |
+| `/rov/odometry/filtered` | `nav_msgs/Odometry` | Fused 30 Hz 6-DoF state estimation output from `robot_localization` (`ekf_node`) |
 | `/rov/tags_markers` | `visualization_msgs/MarkerArray` | 3D visual cubes of active AprilTags in the world |
 | `/rov/pose_human_readable`| `std_msgs/String` | Human-readable XYZ (m) and RPY (degrees) telemetry string |
 | `/robot_description` | `std_msgs/String` | BlueROV2 URDF description for 3D visualizers |

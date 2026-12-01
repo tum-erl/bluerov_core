@@ -12,8 +12,9 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        # Προσθήκες για τα launch και urdf αρχεία:
+        # Προσθήκες για τα launch, config και urdf αρχεία:
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
+        (os.path.join('share', package_name, 'config'), glob('config/*')),
         (os.path.join('share', package_name, 'urdf'), glob('urdf/*')),
     ],
     install_requires=['setuptools'],
@@ -30,7 +31,7 @@ setup(
     entry_points={
         'console_scripts': [
             'bluerov_system = bluerov_core.system_container:main',
-            'imu_checker = bluerov_core.imu_checker_node:main',
+            'imu_checker = bluerov_core.1imu_checker_node:main',
             'record_data = bluerov_core.1record_data_node:main',
             'replay_data = bluerov_core.1replay_data_node:main',
             'replay_camera = bluerov_core.0replay_camera:main',

@@ -19,10 +19,16 @@ SMALL_TAG_SIZE = 0.027777
 BIG_TAG_SIZE = 0.07
 
 TAG_MAP = {
-    2: {"pos": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0], "size": BIG_TAG_SIZE},
-    1: {"pos": [0.24, 0.265, 0.02], "rpy": [0.0, 90.0, 0.0], "size": BIG_TAG_SIZE},
-    3: {"pos": [-0.30, 0.13, 0.0], "rpy": [0.0, 90.0, 0.0], "size": BIG_TAG_SIZE},
-    9: {"pos": [0.0, 0.575, 0.10], "rpy": [270.0, 0.0, 0.0], "size": BIG_TAG_SIZE},
+    # 2: {"pos": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0], "size": BIG_TAG_SIZE},
+    # 1: {"pos": [0.24, 0.265, 0.02], "rpy": [0.0, 90.0, 0.0], "size": BIG_TAG_SIZE},
+    # 3: {"pos": [-0.30, 0.13, 0.0], "rpy": [0.0, 90.0, 0.0], "size": BIG_TAG_SIZE},
+    # 9: {"pos": [0.0, 0.575, 0.10], "rpy": [270.0, 0.0, 0.0], "size": BIG_TAG_SIZE},
+
+    1: {"pos": [0.2350, 0.2775, 0.0203], "rpy": [-86.05, 85.07, -85.59], "size": BIG_TAG_SIZE},  # via 2 (529 frames, std=2.7mm)
+    2: {"pos": [0.0000, 0.0000, 0.0000], "rpy": [0.00, -0.00, 0.00], "size": BIG_TAG_SIZE},  # ORIGIN
+    3: {"pos": [-0.3023, 0.1392, -0.0361], "rpy": [120.26, 89.83, 120.84], "size": BIG_TAG_SIZE},  # via 2 (548 frames, std=2.1mm)
+    9: {"pos": [-0.0161, 0.5663, 0.0693], "rpy": [-88.06, 0.43, 1.04], "size": BIG_TAG_SIZE},  # via 2 (553 frames, std=3.5mm)
+
 
     1001: {"pos": [-0.260, 0.285, 0.01], "rpy": [0.0, 270.0, 0.0], "size": SMALL_TAG_SIZE},
     1003: {"pos": [0.285, 0.098, 0.0], "rpy": [0.0, 270.0, 0.0], "size": SMALL_TAG_SIZE}

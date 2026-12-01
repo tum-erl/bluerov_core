@@ -260,6 +260,21 @@ class ReplayDataNode(Node):
                 msg.linear_acceleration.x = ax
                 msg.linear_acceleration.y = ay
                 msg.linear_acceleration.z = az
+                msg.orientation_covariance = [
+                    0.0003, 0.0, 0.0,
+                    0.0, 0.0003, 0.0,
+                    0.0, 0.0, 0.0003,
+                ]
+                msg.angular_velocity_covariance = [
+                    0.0003, 0.0, 0.0,
+                    0.0, 0.0003, 0.0,
+                    0.0, 0.0, 0.0003,
+                ]
+                msg.linear_acceleration_covariance = [
+                    1.0, 0.0, 0.0,
+                    0.0, 1.0, 0.0,
+                    0.0, 0.0, 1.0,
+                ]
                 self.imu_pub.publish(msg)
 
             if not self.loop:

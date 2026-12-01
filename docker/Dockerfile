@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y \
     ros-jazzy-foxglove-bridge \
     ros-jazzy-mavros \
     ros-jazzy-mavros-extras \
+    ros-jazzy-robot-localization \
     && rm -rf /var/lib/apt/lists/*
 
 # Εγκατάσταση GeographicLib datasets (απαραίτητο για την εκκίνηση του MAVROS)

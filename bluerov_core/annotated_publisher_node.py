@@ -17,7 +17,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from sensor_msgs.msg import CompressedImage
 
-from bluerov_core.common import TAG_FAMILY, draw_tag_overlay
+from bluerov_core.common import REFERENCE_TAG_ID, TAG_FAMILY, draw_tag_overlay
 
 
 def make_compressed_msg(frame, frame_id, stamp, quality=75):
@@ -111,7 +111,8 @@ class AnnotatedPublisherNode(Node):
                 scaled_corners = corners.copy()
                 scaled_corners[:, 0] *= scale_x
                 scaled_corners[:, 1] *= scale_y
-                draw_tag_overlay(small_cam1, tag_id, scaled_corners)
+                color = (0, 0, 255) if tag_id == REFERENCE_TAG_ID else (0, 255, 0)
+                draw_tag_overlay(small_cam1, tag_id, scaled_corners, color=color)
 
             comp_annotated = make_compressed_msg(
                 small_cam1, self.camera_frame, stamp, quality=self.jpeg_quality

@@ -1,0 +1,63 @@
+### ekf_node configuration for BlueROV2 Sensor Fusion ###
+### Fuses AprilTag Visual Pose (/rov/pose_cov) + MAVROS IMU (/mavros/imu/data) ###
+
+ekf_filter_node:
+  ros__parameters:
+    # Συχνότητα λειτουργίας του φίλτρου EKF (Hz)
+    frequency: 30.0
+
+    # Μέγιστη καθυστέρηση δεδομένων αισθητήρων (δευτερόλεπτα)
+    sensor_timeout: 0.1
+
+    # 3D κίνηση (x, y, z, roll, pitch, yaw)
+    two_d_mode: false
+
+    # Συστήματα συντεταγμένων (Coordinate Frames)
+    # Χρησιμοποιούμε world -> rov ώστε να ταιριάζει απευθείας με τα AprilTag markers & Foxglove
+    map_frame: map
+    odom_frame: world
+    base_link_frame: rov
+    world_frame: world
+
+    # Δημοσίευση τελικού φιλτραρισμένου TF: world -> rov
+    # (Όταν τρέχει το EKF, τρέξτε το localization με publish_tf:=false)
+    publish_tf: true
+
+    # --------------------------------------------------------------------------
+    # Αισθητήρας 1: AprilTag Visual Pose με δυναμική συνδιασπορά (/rov/pose_cov)
+    # --------------------------------------------------------------------------
+    # Τύπος μηνύματος: geometry_msgs/PoseWithCovarianceStamped
+    pose0: /rov/pose_cov
+
+    # [x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az]
+    # Από τα AprilTags λαμβάνουμε απόλυτη 3D θέση και προσανατολισμό:
+    pose0_config: [true,  true,  true,
+                   true,  true,  true,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+
+    pose0_queue_size: 10
+    pose0_differential: false
+    pose0_relative: false
+
+    # --------------------------------------------------------------------------
+    # Αισθητήρας 2: IMU από MAVROS / Replay (/mavros/imu/data)
+    # --------------------------------------------------------------------------
+    # Τύπος μηνύματος: sensor_msgs/Imu
+    imu0: /mavros/imu/data
+
+    # Από το IMU λαμβάνουμε:
+    # - Γωνιακές ταχύτητες: vroll, vpitch, vyaw (γυροσκόπιο)
+    # - Γραμμικές επιταχύνσεις: ax, ay (με αφαίρεση βαρύτητας)
+    # Το orientation του IMU μένει false (τα AprilTags δίνουν orientation χωρίς μαγνητικό drift).
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  true,  true,  true,
+                  false, false, false]
+
+    imu0_queue_size: 10
+    imu0_differential: false
+    imu0_relative: true
+    imu0_remove_gravitational_acceleration: true
