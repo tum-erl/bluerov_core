@@ -76,9 +76,9 @@ class LocalizationNode(Node):
         self.detector = apriltag.Detector(
             families=TAG_FAMILY,
             nthreads=4,
-            quad_decimate=self.quad_decimate,
-            quad_sigma=0.0,
-            refine_edges=1
+            quad_decimate=self.quad_decimate, # Decimation factor for image pyramid
+            quad_sigma=0.0, # No Gaussian blur
+            refine_edges=1 # Refine edges for better accuracy
         )
 
         # State tracking
