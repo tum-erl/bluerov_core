@@ -39,9 +39,9 @@ class LocalizationNode(Node):
         # Parameters
         self.declare_parameter("quad_decimate", 2.0)
         self.declare_parameter("publish_tf", True)
-        self.declare_parameter("cov_base_pos", 0.0001)     # (0.01 m)^2
-        self.declare_parameter("cov_base_rot", 0.0004)     # (~2 deg)^2
-        self.declare_parameter("cov_dist_k", 0.4)          # distance^2 scaling factor
+        self.declare_parameter("cov_sigma_min", 0.5)       # min pixel reprojection std (px)
+        self.declare_parameter("cov_sigma_max", 4.0)       # max pixel reprojection std (px)
+        self.declare_parameter("cov_ema_alpha", 0.05)      # EMA update rate for running variance
 
         self.declare_parameter("world_frame_id", "world")
         self.declare_parameter("rov_frame_id", "rov")
@@ -50,9 +50,10 @@ class LocalizationNode(Node):
 
         self.quad_decimate = float(self.get_parameter("quad_decimate").value)
         self.publish_tf = bool(self.get_parameter("publish_tf").value)
-        self.cov_base_pos = float(self.get_parameter("cov_base_pos").value)
-        self.cov_base_rot = float(self.get_parameter("cov_base_rot").value)
-        self.cov_dist_k = float(self.get_parameter("cov_dist_k").value)
+        self.sigma2_min = float(self.get_parameter("cov_sigma_min").value) ** 2
+        self.sigma2_max = float(self.get_parameter("cov_sigma_max").value) ** 2
+        self.cov_ema_alpha = float(self.get_parameter("cov_ema_alpha").value)
+        self.sigma2_running = 1.0
 
         self.world_frame = self.get_parameter("world_frame_id").value
         self.rov_frame = self.get_parameter("rov_frame_id").value
@@ -208,38 +209,59 @@ class LocalizationNode(Node):
 
         self.tag_marker_pub.publish(marker_array)
 
-    def _compute_covariance(self, used_tag_ids, t_wc_candidate, is_multi_tag):
+    def _compute_covariance(self, obj_pts, img_pts, rvec, tvec, R_wc_flu, is_multi_tag, num_tags):
         """
-        Computes a dynamic 6x6 diagonal covariance matrix (36 floats) based on:
-          1. Number of visible tags used in PnP (divides variance by N, plus single-tag penalty).
-          2. Mean Euclidean distance d from camera to the used tags: scale = 1 + k * d^2.
+        Compute 6x6 pose covariance via first-order backward covariance propagation:
+            R_cam = sigma_eff^2 * (J^T J)^{-1}
+        Reordered from OpenCV [rvec, tvec] to ROS [pos, rot] and rotated into world FLU frame.
         """
-        n_tags = max(1, len(used_tag_ids))
+        proj_pts, jac = cv2.projectPoints(obj_pts, rvec, tvec, K, D)
+        J = jac[:, :6]  # (8N, 6) with columns [rvec(3), tvec(3)]
 
-        # Mean distance from camera to used tags in optical world frame
-        cam_pos = t_wc_candidate.reshape(3)
-        dists = [
-            float(np.linalg.norm(cam_pos - np.array(TAG_MAP[tid]["pos"], dtype=np.float64)))
-            for tid in used_tag_ids
-            if tid in TAG_MAP
-        ]
-        mean_dist = float(np.mean(dists)) if dists else 1.0
+        err = img_pts.reshape(-1, 2) - proj_pts.reshape(-1, 2)
+        e_sq = float(np.sum(err ** 2))
+        dof = max(1, 8 * num_tags - 6)
+        sigma2_hat = e_sq / dof
 
-        dist_scale = 1.0 + self.cov_dist_k * (mean_dist ** 2)
-        pos_mult = 1.0 if is_multi_tag else 4.0
-        rot_mult = 1.0 if is_multi_tag else 5.0
+        if is_multi_tag and num_tags >= 2:
+            sigma2_clipped = float(np.clip(sigma2_hat, self.sigma2_min, self.sigma2_max))
+            self.sigma2_running = (
+                (1.0 - self.cov_ema_alpha) * self.sigma2_running
+                + self.cov_ema_alpha * sigma2_clipped
+            )
+            sigma2_eff = max(self.sigma2_min, sigma2_hat)
+        else:
+            sigma2_eff = max(self.sigma2_running, sigma2_hat)
 
-        pos_var = (self.cov_base_pos * dist_scale * pos_mult) / float(n_tags)
-        rot_var = (self.cov_base_rot * dist_scale * rot_mult) / float(n_tags)
+        H = J.T @ J
+        try:
+            cov_rv_tv = sigma2_eff * np.linalg.inv(H + 1e-9 * np.eye(6))
+        except np.linalg.LinAlgError:
+            cov_rv_tv = sigma2_eff * np.linalg.pinv(H)
 
-        cov = [0.0] * 36
-        cov[0] = pos_var    # X
-        cov[7] = pos_var    # Y
-        cov[14] = pos_var   # Z
-        cov[21] = rot_var   # Roll
-        cov[28] = rot_var   # Pitch
-        cov[35] = rot_var   # Yaw
-        return cov
+        # Reorder [rvec(0:3), tvec(3:6)] -> [pos(3:6), rot(0:3)]
+        idx = [3, 4, 5, 0, 1, 2]
+        R_cam = cov_rv_tv[np.ix_(idx, idx)]
+
+        # Guard against PnP plane-pose flip ambiguity on near-frontal single-tag views (< 15 deg)
+        if not is_multi_tag:
+            R_ct, _ = cv2.Rodrigues(rvec)
+            tv_flat = tvec.reshape(3)
+            tv_norm = float(np.linalg.norm(tv_flat))
+            if tv_norm > 1e-6:
+                cos_inc = abs(float(np.dot(R_ct[:, 2], tv_flat / tv_norm)))
+                if cos_inc > np.cos(np.deg2rad(15.0)):
+                    R_cam[3:, 3:] *= 10.0
+
+        # Rotate covariance from camera optical frame to world FLU frame: R_world = T R_cam T^T
+        T = np.zeros((6, 6), dtype=np.float64)
+        T[:3, :3] = R_wc_flu
+        T[3:, 3:] = R_wc_flu
+        R_world = T @ R_cam @ T.T
+
+        # Enforce strict numerical symmetry
+        R_world = 0.5 * (R_world + R_world.T)
+        return R_world.flatten().tolist()
 
     def _process_loop(self):
         last_seq = -1
@@ -270,6 +292,10 @@ class LocalizationNode(Node):
             R_wc_candidate = None
             t_wb_candidate = None
             t_wc_candidate = None
+            pnp_obj_pts = None
+            pnp_img_pts = None
+            pnp_rvec = None
+            pnp_tvec = None
             mode_str = "NONE"
 
             # Engine A: Multi-Tag PnP (>= 2 tags)
@@ -303,6 +329,10 @@ class LocalizationNode(Node):
                     R_wc_candidate = R_wc
                     t_wb_candidate = t_wb
                     t_wc_candidate = t_wc
+                    pnp_obj_pts = obj_pts
+                    pnp_img_pts = img_pts
+                    pnp_rvec = rvec
+                    pnp_tvec = tvec
                     solved_new_pose = True
                     used_tag_ids = list(detected_tags.keys())
                     is_multi_tag = True
@@ -340,11 +370,13 @@ class LocalizationNode(Node):
                         pos_cost = float(np.linalg.norm(t_wb - self.prev_world_pos)) if self.prev_world_pos is not None else 0.0
                         rot_cost = float(np.linalg.norm(R_wc - self.prev_R_wc)) if self.prev_R_wc is not None else -float(R_wc[2, 2])
                         total_cost = pos_cost + 0.35 * rot_cost
-                        valid_candidates.append((total_cost, R_wc, t_wb, t_wc))
+                        valid_candidates.append((total_cost, R_wc, t_wb, t_wc, rv, tv))
 
                     if valid_candidates:
                         valid_candidates.sort(key=lambda item: item[0])
-                        _, R_wc_candidate, t_wb_candidate, t_wc_candidate = valid_candidates[0]
+                        _, R_wc_candidate, t_wb_candidate, t_wc_candidate, pnp_rvec, pnp_tvec = valid_candidates[0]
+                        pnp_obj_pts = LOCAL_TAG_CORNERS[tag_id].astype(np.float64)
+                        pnp_img_pts = corners.astype(np.float64)
                         solved_new_pose = True
                         used_tag_ids = [tag_id]
                         is_multi_tag = False
@@ -388,7 +420,8 @@ class LocalizationNode(Node):
                 pose_cov_msg.header = pose_msg.header
                 pose_cov_msg.pose.pose = pose_msg.pose
                 pose_cov_msg.pose.covariance = self._compute_covariance(
-                    used_tag_ids, t_wc_candidate, is_multi_tag
+                    pnp_obj_pts, pnp_img_pts, pnp_rvec, pnp_tvec,
+                    R_wc_flu, is_multi_tag, len(used_tag_ids)
                 )
                 self.pose_cov_pub.publish(pose_cov_msg)
                 self.pose_pub_count += 1
