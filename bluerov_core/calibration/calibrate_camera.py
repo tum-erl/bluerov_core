@@ -14,15 +14,16 @@ import numpy as np
 # ==============================================================================
 # ΡΥΘΜΙΣΕΙΣ CHECKERBOARD & PATHS
 # ==============================================================================
-CHECKERBOARD_INTERNAL_CORNERS = (7, 5)  # Εσωτερικές γωνίες (στήλες, γραμμές)
-SQUARE_SIZE_METERS = 0.040              # Μέγεθος πλευράς τετραγώνου σε μέτρα
+CAMERA_ID = 1                           # Change to 1 or 2 depending on which camera is being calibrated
+CHECKERBOARD_INTERNAL_CORNERS = (7, 5)  # Number of internal corners in the checkerboard pattern (columns, rows)
+SQUARE_SIZE_METERS = 0.040              # Size of the square in meters
 
-# Απόλυτο μονοπάτι για τις φωτογραφίες
+# Absolute path for the images
 IMAGES_DIR = "/root/ros2_ws/BLUEROV_PHOTOS/selected_photos"
 
 # Αποθήκευση του txt αρχείου στον ίδιο φάκελο όπου βρίσκεται το τρέχον script
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-OUTPUT_TXT_FILE = os.path.join(SCRIPT_DIR, "calibration_params_in_water.txt")
+OUTPUT_TXT_FILE = os.path.join(SCRIPT_DIR, f"calibration_params_cam{CAMERA_ID}.txt")
 
 
 def main():
@@ -109,21 +110,22 @@ def main():
     d_vals = ", ".join([f"{val:.8f}" for val in D.ravel()])
 
     # Δομή κειμένου για το txt αρχείο
+    cid = CAMERA_ID
     output_content = (
-        f"# Resolution: {w_calib}x{h_calib}\n"
+        f"# Camera {cid} | Resolution: {w_calib}x{h_calib}\n"
         f"# Mean Reprojection Error: {mean_error:.4f} px\n\n"
-        f"FRAME_WIDTH = {w_calib}\n"
-        f"FRAME_HEIGHT = {h_calib}\n\n"
-        f"FX = {fx:.4f}\n"
-        f"FY = {fy:.4f}\n"
-        f"CX = {cx:.4f}\n"
-        f"CY = {cy:.4f}\n\n"
-        f"K = np.array([\n"
-        f"    [FX, 0.0, CX],\n"
-        f"    [0.0, FY, CY],\n"
+        f"FRAME{cid}_WIDTH = {w_calib}\n"
+        f"FRAME{cid}_HEIGHT = {h_calib}\n\n"
+        f"FX{cid} = {fx:.4f}\n"
+        f"FY{cid} = {fy:.4f}\n"
+        f"CX{cid} = {cx:.4f}\n"
+        f"CY{cid} = {cy:.4f}\n\n"
+        f"K{cid} = np.array([\n"
+        f"    [FX{cid}, 0.0, CX{cid}],\n"
+        f"    [0.0, FY{cid}, CY{cid}],\n"
         f"    [0.0, 0.0, 1.0]\n"
         f"], dtype=np.float64)\n\n"
-        f"D = np.array([{d_vals}], dtype=np.float64)\n"
+        f"D{cid} = np.array([{d_vals}], dtype=np.float64)\n"
     )
 
     # Εγγραφή στο txt αρχείο

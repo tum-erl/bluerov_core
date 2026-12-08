@@ -19,10 +19,6 @@ SMALL_TAG_SIZE = 0.027777
 BIG_TAG_SIZE = 0.07
 
 TAG_MAP = {
-    # 2: {"pos": [0.0, 0.0, 0.0], "rpy": [0.0, 0.0, 0.0], "size": BIG_TAG_SIZE},
-    # 1: {"pos": [0.24, 0.265, 0.02], "rpy": [0.0, 90.0, 0.0], "size": BIG_TAG_SIZE},
-    # 3: {"pos": [-0.30, 0.13, 0.0], "rpy": [0.0, 90.0, 0.0], "size": BIG_TAG_SIZE},
-    # 9: {"pos": [0.0, 0.575, 0.10], "rpy": [270.0, 0.0, 0.0], "size": BIG_TAG_SIZE},
 
     1: {"pos": [0.2350, 0.2775, 0.0203], "rpy": [-86.05, 85.07, -85.59], "size": BIG_TAG_SIZE},  # via 2 (529 frames, std=2.7mm)
     2: {"pos": [0.0000, 0.0000, 0.0000], "rpy": [0.00, -0.00, 0.00], "size": BIG_TAG_SIZE},  # ORIGIN
@@ -34,23 +30,25 @@ TAG_MAP = {
     1003: {"pos": [0.285, 0.098, 0.0], "rpy": [0.0, 270.0, 0.0], "size": SMALL_TAG_SIZE}
 }
 
-# ROV Camera calibration parameters in water
-# FRAME_WIDTH = 1920
-# FRAME_HEIGHT = 1080
-# FX, FY, CX, CY = 1055.3052, 1054.4018, 977.0207, 600.9562
-# K = np.array([[FX, 0.0, CX], [0.0, FY, CY], [0.0, 0.0, 1.0]], dtype=np.float64)
-# D = np.array([-0.00458762, 0.06154082, 0.00437917, 0.00265318, -0.06060720], dtype=np.float64)
 
-# ROV Camera calibration parameters in air
-FRAME_WIDTH = 1920
-FRAME_HEIGHT = 1080
-FX, FY, CX, CY = 1035.7549, 1036.4702, 971.0844, 605.2601
-K = np.array([[FX, 0.0, CX],[0.0, FY, CY],[0.0, 0.0, 1.0]], dtype=np.float64)
-D = np.array([-0.01495590, 0.05971814, 0.00197232, 0.00178856, -0.05786127], dtype=np.float64)
+# ROV Camera 1 calibration parameters in air
+FRAME1_WIDTH = 1920
+FRAME1_HEIGHT = 1080
+FX1, FY1, CX1, CY1 = 1035.7549, 1036.4702, 971.0844, 605.2601
+K1 = np.array([[FX1, 0.0, CX1], [0.0, FY1, CY1], [0.0, 0.0, 1.0]], dtype=np.float64)
+D1 = np.array([-0.01495590, 0.05971814, 0.00197232, 0.00178856, -0.05786127], dtype=np.float64)
+K, D = K1, D1  # Backward-compatible aliases for calibration tools
+
+# ROV Camera 2 calibration parameters (placeholder: copy of Camera 1 until calibrated)
+FRAME2_WIDTH = 1920
+FRAME2_HEIGHT = 1080
+FX2, FY2, CX2, CY2 = FX1, FY1, CX1, CY1
+K2 = np.array([[FX2, 0.0, CX2], [0.0, FY2, CY2], [0.0, 0.0, 1.0]], dtype=np.float64)
+D2 = D1.copy()
+
 
 # Camera 1 & 2 offsets relative to ROV body center (in meters, each camera's optical frame)
 CAMERA1_TO_BODY_OFFSET = np.array([0.0, 0.0, -0.20], dtype=np.float64)
-CAMERA_TO_BODY_OFFSET = CAMERA1_TO_BODY_OFFSET  # Backward-compatible alias
 
 # Camera 2: mounted at (0, 0, -0.15) m in ROV FLU, looking down (-Z_body) with image-up (-Y_opt) -> left (+Y_body)
 CAMERA2_TO_BODY_OFFSET = np.array([0.0, 0.0, -0.15], dtype=np.float64)
@@ -61,7 +59,6 @@ R_OPTICAL_TO_BODY = np.array([
     [-1.0,  0.0,  0.0],
     [ 0.0, -1.0,  0.0],
 ], dtype=np.float64)
-R_CAM1_OPT_TO_BODY = R_OPTICAL_TO_BODY
 
 # Camera 2 Optical -> FLU Body Frame: +X_opt -> +X_body, +Y_opt -> -Y_body, +Z_opt -> -Z_body
 R_CAM2_OPT_TO_BODY = np.array([
@@ -69,6 +66,13 @@ R_CAM2_OPT_TO_BODY = np.array([
     [ 0.0, -1.0,  0.0],
     [ 0.0,  0.0, -1.0],
 ], dtype=np.float64)
+
+
+# Backward-compatible alias
+R_CAM1_OPT_TO_BODY = R_OPTICAL_TO_BODY
+FRAME_WIDTH, FRAME_HEIGHT = FRAME1_WIDTH, FRAME1_HEIGHT
+CAMERA_TO_BODY_OFFSET = CAMERA1_TO_BODY_OFFSET  
+
 
 TAG_COLORS = [
     (0, 255, 0), (255, 0, 0), (0, 0, 255), (0, 255, 255), 

@@ -43,6 +43,7 @@ class ReplayDataNode(Node):
 
         self.declare_parameter("data_dir", "")
         self.declare_parameter("cam1_port", 5600)
+        self.declare_parameter("cam2_port", 5604)
         self.declare_parameter("imu_topic", "/mavros/imu/data")
         self.declare_parameter("pressure_topic", "/mavros/imu/static_pressure")
         self.declare_parameter("imu_frame_id", "base_link")
@@ -51,6 +52,7 @@ class ReplayDataNode(Node):
 
         data_dir = self.get_parameter("data_dir").value
         self.cam1_port = int(self.get_parameter("cam1_port").value)
+        self.cam2_port = int(self.get_parameter("cam2_port").value)
         self.imu_topic = self.get_parameter("imu_topic").value
         self.pressure_topic = self.get_parameter("pressure_topic").value
         self.imu_frame_id = self.get_parameter("imu_frame_id").value
@@ -65,6 +67,8 @@ class ReplayDataNode(Node):
         self.data_dir = data_dir
         self.video_path = os.path.join(data_dir, "video.mp4")
         self.frames_csv_path = os.path.join(data_dir, "frames.csv")
+        self.video2_path = os.path.join(data_dir, "video2.mp4")
+        self.frames2_csv_path = os.path.join(data_dir, "frames2.csv")
         self.imu_csv_path = os.path.join(data_dir, "imu.csv")
         self.pressure_csv_path = os.path.join(data_dir, "pressure.csv")
 
@@ -74,6 +78,12 @@ class ReplayDataNode(Node):
 
         # Load timestamps, IMU, and optional Pressure records into memory for jitter-free replay
         self.frame_timestamps = self._load_frame_timestamps(self.frames_csv_path)
+        self.has_cam2 = os.path.exists(self.video2_path) and os.path.exists(self.frames2_csv_path)
+        self.frame2_timestamps = (
+            self._load_frame_timestamps(self.frames2_csv_path) if self.has_cam2 else []
+        )
+        if not self.frame2_timestamps:
+            self.has_cam2 = False
         self.imu_records = self._load_imu_records(self.imu_csv_path)
         self.pressure_records = (
             self._load_pressure_records(self.pressure_csv_path)
@@ -105,22 +115,35 @@ class ReplayDataNode(Node):
         self.imu_pub = self.create_publisher(Imu, self.imu_topic, imu_qos)
         self.pressure_pub = self.create_publisher(FluidPressure, self.pressure_topic, imu_qos)
 
-        # Initialize GStreamer H.264 UDP sender
+        # Initialize GStreamer H.264 UDP sender(s)
         Gst.init(None)
-        self.gst_pipe = None
-        self.appsrc = None
-        self._init_gst_sender()
+        self.gst_pipe, self.appsrc = self._create_gst_sender(self.width, self.height, self.cam1_port, "Camera 1")
+        self.gst_pipe2, self.appsrc2 = (None, None)
+        if self.has_cam2:
+            cap2 = cv2.VideoCapture(self.video2_path)
+            if cap2.isOpened():
+                self.width2 = int(cap2.get(cv2.CAP_PROP_FRAME_WIDTH))
+                self.height2 = int(cap2.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                cap2.release()
+                self.gst_pipe2, self.appsrc2 = self._create_gst_sender(
+                    self.width2, self.height2, self.cam2_port, "Camera 2"
+                )
+            else:
+                self.has_cam2 = False
 
         self.is_running = True
         self.cycle_lock = threading.Lock()
         self.t0_wall = time.monotonic()
-        num_threads = 3 if self.pressure_records else 2
+        num_threads = 2 + (1 if self.pressure_records else 0) + (1 if self.has_cam2 else 0)
         self.start_barrier = threading.Barrier(num_threads)
 
         self.video_thread = threading.Thread(target=self._video_replay_loop, daemon=True)
         self.imu_thread = threading.Thread(target=self._imu_replay_loop, daemon=True)
         self.video_thread.start()
         self.imu_thread.start()
+        if self.has_cam2:
+            self.video2_thread = threading.Thread(target=self._video2_replay_loop, daemon=True)
+            self.video2_thread.start()
         if self.pressure_records:
             self.pressure_thread = threading.Thread(target=self._pressure_replay_loop, daemon=True)
             self.pressure_thread.start()
@@ -161,7 +184,7 @@ class ReplayDataNode(Node):
                 ))
         return records
 
-    def _init_gst_sender(self):
+    def _create_gst_sender(self, width, height, port, label):
         # Try x264enc first (gstreamer1.0-plugins-ugly), fallback to avenc_h264 (gstreamer1.0-libav)
         encoders = [
             "x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30",
@@ -170,22 +193,20 @@ class ReplayDataNode(Node):
         for enc in encoders:
             cmd = (
                 f"appsrc name=src is-live=true format=time "
-                f"caps=video/x-raw,format=BGR,width={self.width},height={self.height},framerate=30/1 ! "
+                f"caps=video/x-raw,format=BGR,width={width},height={height},framerate=30/1 ! "
                 f"videoconvert ! video/x-raw,format=I420 ! "
                 f"{enc} ! rtph264pay config-interval=1 pt=96 ! "
-                f"udpsink host=127.0.0.1 port={self.cam1_port} sync=false"
+                f"udpsink host=127.0.0.1 port={port} sync=false"
             )
             try:
                 pipe = Gst.parse_launch(cmd)
                 src = pipe.get_by_name("src")
                 ret = pipe.set_state(Gst.State.PLAYING)
                 if ret != Gst.StateChangeReturn.FAILURE and src is not None:
-                    self.gst_pipe = pipe
-                    self.appsrc = src
                     self.get_logger().info(
-                        f"Streaming simulated Camera 1 H.264 UDP to 127.0.0.1:{self.cam1_port} ({enc.split()[0]})"
+                        f"Streaming simulated {label} H.264 UDP to 127.0.0.1:{port} ({enc.split()[0]})"
                     )
-                    return
+                    return pipe, src
                 pipe.set_state(Gst.State.NULL)
             except Exception:
                 pass
@@ -259,6 +280,42 @@ class ReplayDataNode(Node):
 
             if not self.loop:
                 self.get_logger().info("Video replay finished.")
+                break
+
+    def _video2_replay_loop(self):
+        pts_base_ns = 0
+        while rclpy.ok() and self.is_running:
+            if not self._sync_cycle_start(is_leader=False):
+                break
+
+            cap = cv2.VideoCapture(self.video2_path)
+            frame_idx = 0
+            last_t_rel = 0.0
+
+            while rclpy.ok() and self.is_running and frame_idx < len(self.frame2_timestamps):
+                ret, frame = cap.read()
+                if not ret:
+                    break
+
+                t_rel = self.frame2_timestamps[frame_idx]
+                last_t_rel = t_rel
+                if not self._wait_until(t_rel):
+                    break
+
+                if self.appsrc2 is not None:
+                    data = frame.tobytes()
+                    buf = Gst.Buffer.new_wrapped(data)
+                    buf.pts = pts_base_ns + int((t_rel / self.playback_rate) * Gst.SECOND)
+                    buf.duration = int((1.0 / 30.0 / self.playback_rate) * Gst.SECOND)
+                    self.appsrc2.emit("push-buffer", buf)
+
+                frame_idx += 1
+
+            cap.release()
+            pts_base_ns += int(((last_t_rel + 0.05) / self.playback_rate) * Gst.SECOND)
+
+            if not self.loop:
+                self.get_logger().info("Camera 2 video replay finished.")
                 break
 
     def _imu_replay_loop(self):

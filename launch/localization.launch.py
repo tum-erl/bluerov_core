@@ -30,7 +30,10 @@ def generate_launch_description():
                     'cam2_port': LaunchConfiguration('cam2_port'),
                     'enable_cam2': LaunchConfiguration('enable_cam2'),
                 },
-                'localization_node': {
+                'localization1_node': {
+                    'publish_tf': LaunchConfiguration('publish_tf'),
+                },
+                'localization2_node': {
                     'publish_tf': LaunchConfiguration('publish_tf'),
                 },
                 'annotated_publisher_node': {

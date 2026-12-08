@@ -119,7 +119,8 @@ def main(args=None):
     annotated_node = AnnotatedPublisherNode(
         cam1_buffer=shared_ctx.cam1_buffer,
         cam1_detections=shared_ctx.cam1_detections,
-        cam2_buffer=shared_ctx.cam2_buffer
+        cam2_buffer=shared_ctx.cam2_buffer,
+        cam2_detections=shared_ctx.cam2_detections
     )
 
     # 3. Add all nodes to a MultiThreadedExecutor

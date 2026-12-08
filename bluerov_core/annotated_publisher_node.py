@@ -10,7 +10,6 @@ import threading
 import time
 import numpy as np
 import cv2
-import pupil_apriltags as apriltag
 
 import rclpy
 from rclpy.node import Node
@@ -34,11 +33,12 @@ def make_compressed_msg(frame, frame_id, stamp, quality=75):
 
 
 class AnnotatedPublisherNode(Node):
-    def __init__(self, cam1_buffer, cam1_detections, cam2_buffer=None):
+    def __init__(self, cam1_buffer, cam1_detections, cam2_buffer=None, cam2_detections=None):
         super().__init__("annotated_publisher_node")
         self.cam1_buffer = cam1_buffer
         self.cam1_detections = cam1_detections
         self.cam2_buffer = cam2_buffer
+        self.cam2_detections = cam2_detections
 
         # Parameters
         self.declare_parameter("output_width", 960)
@@ -64,13 +64,6 @@ class AnnotatedPublisherNode(Node):
         self.pub_annotated_cam1 = self.create_publisher(CompressedImage, "camera/image_annotated", sensor_qos)
         if self.enable_cam2:
             self.pub_cam2_annotated = self.create_publisher(CompressedImage, "camera2/image_annotated", sensor_qos)
-            self.detector_cam2 = apriltag.Detector(
-                families=TAG_FAMILY,
-                nthreads=2,
-                quad_decimate=4.0,
-                quad_sigma=0.0,
-                refine_edges=0
-            )
 
         self.is_running = True
 
@@ -137,12 +130,14 @@ class AnnotatedPublisherNode(Node):
             new_w = self.output_width
             new_h = int(h * (new_w / float(w)))
 
+            scale = new_w / float(w)
             small_cam2 = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_LINEAR)
-            gray2 = cv2.cvtColor(small_cam2, cv2.COLOR_BGR2GRAY)
-            detections2 = self.detector_cam2.detect(gray2)
+            detected_tags = self.cam2_detections.get_for_seq(seq) if self.cam2_detections is not None else {}
 
-            for r in detections2:
-                draw_tag_overlay(small_cam2, r.tag_id, r.corners, color=(0, 255, 0))
+            for tag_id, corners in detected_tags.items():
+                scaled_corners = corners * scale
+                color = (0, 255, 0) if tag_id == REFERENCE_TAG_ID else None
+                draw_tag_overlay(small_cam2, tag_id, scaled_corners, color=color)
 
             comp_annotated = make_compressed_msg(
                 small_cam2, self.camera2_frame, stamp, quality=self.jpeg_quality

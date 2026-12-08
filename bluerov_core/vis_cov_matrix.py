@@ -21,13 +21,15 @@ class CovVisualizerNode(Node):
         self.pos_std_cm = np.zeros(3, dtype=np.float64)
         self.rot_std_deg = np.zeros(3, dtype=np.float64)
 
+        self.declare_parameter("topic", "rov/cam1/pose_cov")
+        self.topic = str(self.get_parameter("topic").value)
         self.create_subscription(
             PoseWithCovarianceStamped,
-            "rov/pose_cov",
+            self.topic,
             self._cov_callback,
             10,
         )
-        self.get_logger().info("Subscribed to /rov/pose_cov. Plotting at 10 Hz...")
+        self.get_logger().info(f"Subscribed to {self.topic}. Plotting at 10 Hz...")
 
     def _cov_callback(self, msg: PoseWithCovarianceStamped):
         cov = np.asarray(msg.pose.covariance, dtype=np.float64).reshape(6, 6)
@@ -52,7 +54,7 @@ def main(args=None):
     spin_thread.start()
 
     fig, (ax_pos, ax_rot) = plt.subplots(1, 2, figsize=(10, 4.5))
-    fig.suptitle("Real-Time PnP Covariance Uncertainty (/rov/pose_cov)", fontsize=12)
+    fig.suptitle(f"Real-Time PnP Covariance Uncertainty ({node.topic})", fontsize=12)
 
     pos_labels = ["X", "Y", "Z"]
     rot_labels = ["Roll", "Pitch", "Yaw"]

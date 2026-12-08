@@ -22,7 +22,7 @@ from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 
 from bluerov_core.common import (
     REFERENCE_TAG_ID, TAG_FAMILY,
-    TAG_MAP, K, D, CAMERA1_TO_BODY_OFFSET, R_OPTICAL_TO_BODY,
+    TAG_MAP, K1, D1, CAMERA1_TO_BODY_OFFSET, R_OPTICAL_TO_BODY,
     R_CAM1_OPT_TO_BODY, GLOBAL_TAG_CORNERS, LOCAL_TAG_CORNERS, TAG_TRANSFORMS,
     rotation_matrix_to_rpy, rotation_matrix_to_quaternion,
     ippe_solution_to_world_pos
@@ -173,7 +173,7 @@ class Localization1Node(Node):
             R_cam = sigma_eff^2 * (J^T J)^{-1}
         Reordered from OpenCV [rvec, tvec] to ROS [pos, rot] and rotated into world FLU frame.
         """
-        proj_pts, jac = cv2.projectPoints(obj_pts, rvec, tvec, K, D)
+        proj_pts, jac = cv2.projectPoints(obj_pts, rvec, tvec, K1, D1)
         J = jac[:, :6]  # (8N, 6) with columns [rvec(3), tvec(3)]
 
         err = img_pts.reshape(-1, 2) - proj_pts.reshape(-1, 2)
@@ -263,19 +263,19 @@ class Localization1Node(Node):
 
                 ok, rvec, tvec = False, None, None
                 try:
-                    ok, rvec, tvec = cv2.solvePnP(obj_pts, img_pts, K, D, flags=cv2.SOLVEPNP_SQPNP)
+                    ok, rvec, tvec = cv2.solvePnP(obj_pts, img_pts, K1, D1, flags=cv2.SOLVEPNP_SQPNP)
                 except Exception:
                     ok = False
 
                 if not ok:
                     try:
-                        ok, rvec, tvec = cv2.solvePnP(obj_pts, img_pts, K, D, flags=cv2.SOLVEPNP_EPNP)
+                        ok, rvec, tvec = cv2.solvePnP(obj_pts, img_pts, K1, D1, flags=cv2.SOLVEPNP_EPNP)
                     except Exception:
                         ok = False
 
                 if ok and rvec is not None and tvec is not None:
                     try:
-                        rvec, tvec = cv2.solvePnPRefineLM(obj_pts, img_pts, K, D, rvec, tvec)
+                        rvec, tvec = cv2.solvePnPRefineLM(obj_pts, img_pts, K1, D1, rvec, tvec)
                     except Exception:
                         pass
 
@@ -305,7 +305,7 @@ class Localization1Node(Node):
                 candidate_solutions = []
                 try:
                     retval, rvecs, tvecs, _ = cv2.solvePnPGeneric(
-                        LOCAL_TAG_CORNERS[tag_id], corners, K, D, flags=cv2.SOLVEPNP_IPPE_SQUARE
+                        LOCAL_TAG_CORNERS[tag_id], corners, K1, D1, flags=cv2.SOLVEPNP_IPPE_SQUARE
                     )
                     if retval > 0 and len(rvecs) > 0:
                         for rv, tv in zip(rvecs, tvecs):
@@ -315,7 +315,7 @@ class Localization1Node(Node):
 
                 if not candidate_solutions:
                     try:
-                        ok, rv, tv = cv2.solvePnP(LOCAL_TAG_CORNERS[tag_id], corners, K, D, flags=cv2.SOLVEPNP_IPPE)
+                        ok, rv, tv = cv2.solvePnP(LOCAL_TAG_CORNERS[tag_id], corners, K1, D1, flags=cv2.SOLVEPNP_IPPE)
                         if ok:
                             candidate_solutions.append((rv, tv))
                     except Exception:
@@ -402,7 +402,7 @@ class Localization1Node(Node):
 
                     # TF: rov -> camera_optical_frame
                     qx_c_cam, qy_c_cam, qz_c_cam, qw_c_cam = rotation_matrix_to_quaternion(R_OPTICAL_TO_BODY)
-                    cam_off_flu = R_OPTICAL_TO_BODY @ CAMERA_TO_BODY_OFFSET.reshape(3, 1)
+                    cam_off_flu = R_OPTICAL_TO_BODY @ CAMERA1_TO_BODY_OFFSET.reshape(3, 1)
                     t_stamped_cam = TransformStamped()
                     t_stamped_cam.header.stamp = now_stamp
                     t_stamped_cam.header.frame_id = self.rov_frame
