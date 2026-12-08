@@ -21,18 +21,17 @@ from tf2_ros import TransformBroadcaster
 from tf2_ros.static_transform_broadcaster import StaticTransformBroadcaster
 
 from bluerov_core.common import (
-    REFERENCE_TAG_ID, TAG_FAMILY, BIG_TAG_SIZE,
-    TAG_MAP, K, D, CAMERA_TO_BODY_OFFSET, R_OPTICAL_TO_BODY,
-    GLOBAL_TAG_CORNERS, LOCAL_TAG_CORNERS, TAG_TRANSFORMS,
-    rpy_to_rotation_matrix, rotation_matrix_to_rpy,
-    rotation_matrix_to_quaternion, quaternion_nlerp,
+    REFERENCE_TAG_ID, TAG_FAMILY,
+    TAG_MAP, K, D, CAMERA1_TO_BODY_OFFSET, R_OPTICAL_TO_BODY,
+    R_CAM1_OPT_TO_BODY, GLOBAL_TAG_CORNERS, LOCAL_TAG_CORNERS, TAG_TRANSFORMS,
+    rotation_matrix_to_rpy, rotation_matrix_to_quaternion,
     ippe_solution_to_world_pos
 )
 
 
-class LocalizationNode(Node):
+class Localization1Node(Node):
     def __init__(self, cam1_buffer, cam1_detections):
-        super().__init__("localization_node")
+        super().__init__("localization1_node")
         self.cam1_buffer = cam1_buffer
         self.cam1_detections = cam1_detections
 
@@ -61,22 +60,17 @@ class LocalizationNode(Node):
         self.camera2_frame = self.get_parameter("camera2_frame_id").value
 
         # Publishers
-        self.pose_pub = self.create_publisher(PoseStamped, "rov/pose", 10)
-        self.pose_cov_pub = self.create_publisher(PoseWithCovarianceStamped, "rov/pose_cov", 10)
-        self.human_pub = self.create_publisher(String, "rov/pose_human_readable", 10)
-        self.tag_marker_pub = self.create_publisher(MarkerArray, "rov/tags_markers", 10)
+        self.pose_pub = self.create_publisher(PoseStamped, "rov/cam1/pose", 10)
+        self.pose_cov_pub = self.create_publisher(PoseWithCovarianceStamped, "rov/cam1/pose_cov", 10)
+        self.human_pub = self.create_publisher(String, "rov/cam1/pose_human_readable", 10)
 
-        self.tf_broadcaster = TransformBroadcaster(self)
         self.static_tf_broadcaster = StaticTransformBroadcaster(self)
-
         self.publish_static_transforms()
-        self.publish_tag_markers()
-        self.marker_timer = self.create_timer(3.0, self.publish_tag_markers)
 
         # AprilTag Detector
         self.detector = apriltag.Detector(
             families=TAG_FAMILY,
-            nthreads=4,
+            nthreads=2,
             quad_decimate=self.quad_decimate, # Decimation factor for image pyramid
             quad_sigma=0.0, # No Gaussian blur
             refine_edges=1 # Refine edges for better accuracy
@@ -110,52 +104,16 @@ class LocalizationNode(Node):
         t_cam1.header.stamp = now
         t_cam1.header.frame_id = self.rov_frame
         t_cam1.child_frame_id = self.camera_frame
-        cam_off_flu = R_OPTICAL_TO_BODY @ CAMERA_TO_BODY_OFFSET.reshape(3, 1)
+        cam_off_flu = -R_CAM1_OPT_TO_BODY @ CAMERA1_TO_BODY_OFFSET.reshape(3, 1)
         t_cam1.transform.translation.x = float(cam_off_flu[0])
         t_cam1.transform.translation.y = float(cam_off_flu[1])
         t_cam1.transform.translation.z = float(cam_off_flu[2])
-        qx_c, qy_c, qz_c, qw_c = rotation_matrix_to_quaternion(R_OPTICAL_TO_BODY)
+        qx_c, qy_c, qz_c, qw_c = rotation_matrix_to_quaternion(R_CAM1_OPT_TO_BODY)
         t_cam1.transform.rotation.x = float(qx_c)
         t_cam1.transform.rotation.y = float(qy_c)
         t_cam1.transform.rotation.z = float(qz_c)
         t_cam1.transform.rotation.w = float(qw_c)
         static_transforms.append(t_cam1)
-
-        # Secondary Camera: rov -> camera2_optical_frame
-        t_cam2 = TransformStamped()
-        t_cam2.header.stamp = now
-        t_cam2.header.frame_id = self.rov_frame
-        t_cam2.child_frame_id = self.camera2_frame
-        t_cam2.transform.translation.x = 0.0
-        t_cam2.transform.translation.y = 0.0
-        t_cam2.transform.translation.z = 0.0
-        t_cam2.transform.rotation.x = float(qx_c)
-        t_cam2.transform.rotation.y = float(qy_c)
-        t_cam2.transform.rotation.z = float(qz_c)
-        t_cam2.transform.rotation.w = float(qw_c)
-        static_transforms.append(t_cam2)
-
-        # Static Tags: world -> tag_X
-        for tag_id, tag_data in TAG_MAP.items():
-            pos = tag_data["pos"]
-            rpy = tag_data["rpy"]
-            pos_flu = R_OPTICAL_TO_BODY @ np.array(pos, dtype=np.float64).reshape(3, 1)
-            R_tw = rpy_to_rotation_matrix(rpy)
-            R_tw_flu = R_OPTICAL_TO_BODY @ R_tw @ R_OPTICAL_TO_BODY.T
-            qx_t, qy_t, qz_t, qw_t = rotation_matrix_to_quaternion(R_tw_flu)
-
-            t_tag = TransformStamped()
-            t_tag.header.stamp = now
-            t_tag.header.frame_id = self.world_frame
-            t_tag.child_frame_id = f"tag_{tag_id}"
-            t_tag.transform.translation.x = float(pos_flu[0])
-            t_tag.transform.translation.y = float(pos_flu[1])
-            t_tag.transform.translation.z = float(pos_flu[2])
-            t_tag.transform.rotation.x = float(qx_t)
-            t_tag.transform.rotation.y = float(qy_t)
-            t_tag.transform.rotation.z = float(qz_t)
-            t_tag.transform.rotation.w = float(qw_t)
-            static_transforms.append(t_tag)
 
         self.static_tf_broadcaster.sendTransform(static_transforms)
 
@@ -324,7 +282,7 @@ class LocalizationNode(Node):
                     R_cw, _ = cv2.Rodrigues(rvec)
                     R_wc = R_cw.T
                     t_wc = -R_wc @ tvec.reshape(3, 1)
-                    t_wb = t_wc + R_wc @ CAMERA_TO_BODY_OFFSET.reshape(3, 1)
+                    t_wb = t_wc + R_wc @ CAMERA1_TO_BODY_OFFSET.reshape(3, 1)
 
                     R_wc_candidate = R_wc
                     t_wb_candidate = t_wb
@@ -366,7 +324,9 @@ class LocalizationNode(Node):
                 if candidate_solutions:
                     valid_candidates = []
                     for rv, tv in candidate_solutions:
-                        R_wc, t_wb, t_wc = ippe_solution_to_world_pos(rv, tv, R_tw, t_tw)
+                        R_wc, t_wb, t_wc = ippe_solution_to_world_pos(
+                            rv, tv, R_tw, t_tw, CAMERA1_TO_BODY_OFFSET
+                        )
                         pos_cost = float(np.linalg.norm(t_wb - self.prev_world_pos)) if self.prev_world_pos is not None else 0.0
                         rot_cost = float(np.linalg.norm(R_wc - self.prev_R_wc)) if self.prev_R_wc is not None else -float(R_wc[2, 2])
                         total_cost = pos_cost + 0.35 * rot_cost
@@ -389,7 +349,7 @@ class LocalizationNode(Node):
 
                 t_wb_flu = R_OPTICAL_TO_BODY @ t_wb_candidate
                 t_wc_flu = R_OPTICAL_TO_BODY @ t_wc_candidate
-                R_wb_flu = R_OPTICAL_TO_BODY @ R_wc_candidate @ R_OPTICAL_TO_BODY.T
+                R_wb_flu = (R_OPTICAL_TO_BODY @ R_wc_candidate) @ R_CAM1_OPT_TO_BODY.T
                 R_wc_flu = R_OPTICAL_TO_BODY @ R_wc_candidate
 
                 qx_r, qy_r, qz_r, qw_r = rotation_matrix_to_quaternion(R_wb_flu)

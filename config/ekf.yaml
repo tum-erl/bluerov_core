@@ -24,10 +24,10 @@ ekf_filter_node:
     publish_tf: true
 
     # --------------------------------------------------------------------------
-    # Αισθητήρας 1: AprilTag Visual Pose με δυναμική συνδιασπορά (/rov/pose_cov)
+    # Αισθητήρας 1: Camera 1 AprilTag Pose (/rov/cam1/pose_cov)
     # --------------------------------------------------------------------------
     # Τύπος μηνύματος: geometry_msgs/PoseWithCovarianceStamped
-    pose0: /rov/pose_cov
+    pose0: /rov/cam1/pose_cov
 
     # [x, y, z, roll, pitch, yaw, vx, vy, vz, vroll, vpitch, vyaw, ax, ay, az]
     # Από τα AprilTags λαμβάνουμε απόλυτη 3D θέση και προσανατολισμό:
@@ -77,3 +77,17 @@ ekf_filter_node:
     pose1_queue_size: 10
     pose1_differential: true  # only depth changes 
     pose1_relative: false
+
+    # --------------------------------------------------------------------------
+    # Αισθητήρας 4: Camera 2 AprilTag Pose (/rov/cam2/pose_cov)
+    # --------------------------------------------------------------------------
+    # Τύπος μηνύματος: geometry_msgs/PoseWithCovarianceStamped
+    pose2: /rov/cam2/pose_cov
+    pose2_config: [true,  true,  true,
+                   true,  true,  true,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    pose2_queue_size: 10
+    pose2_differential: false
+    pose2_relative: false

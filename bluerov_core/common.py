@@ -48,14 +48,26 @@ FX, FY, CX, CY = 1035.7549, 1036.4702, 971.0844, 605.2601
 K = np.array([[FX, 0.0, CX],[0.0, FY, CY],[0.0, 0.0, 1.0]], dtype=np.float64)
 D = np.array([-0.01495590, 0.05971814, 0.00197232, 0.00178856, -0.05786127], dtype=np.float64)
 
-# Camera offset relative to ROV body center (in meters, optical frame)
-CAMERA_TO_BODY_OFFSET = np.array([0.0, 0.0, -0.20], dtype=np.float64)
+# Camera 1 & 2 offsets relative to ROV body center (in meters, each camera's optical frame)
+CAMERA1_TO_BODY_OFFSET = np.array([0.0, 0.0, -0.20], dtype=np.float64)
+CAMERA_TO_BODY_OFFSET = CAMERA1_TO_BODY_OFFSET  # Backward-compatible alias
+
+# Camera 2: mounted at (0, 0, -0.15) m in ROV FLU, looking down (-Z_body) with image-up (-Y_opt) -> left (+Y_body)
+CAMERA2_TO_BODY_OFFSET = np.array([0.0, 0.0, -0.15], dtype=np.float64)
 
 # Rotation matrix: Optical Camera Frame (X right, Y down, Z forward) -> FLU Body Frame (X fwd, Y left, Z up)
 R_OPTICAL_TO_BODY = np.array([
-    [ 0.0,  0.0,  1.0], 
-    [-1.0,  0.0,  0.0], 
-    [ 0.0, -1.0,  0.0], 
+    [ 0.0,  0.0,  1.0],
+    [-1.0,  0.0,  0.0],
+    [ 0.0, -1.0,  0.0],
+], dtype=np.float64)
+R_CAM1_OPT_TO_BODY = R_OPTICAL_TO_BODY
+
+# Camera 2 Optical -> FLU Body Frame: +X_opt -> +X_body, +Y_opt -> -Y_body, +Z_opt -> -Z_body
+R_CAM2_OPT_TO_BODY = np.array([
+    [ 1.0,  0.0,  0.0],
+    [ 0.0, -1.0,  0.0],
+    [ 0.0,  0.0, -1.0],
 ], dtype=np.float64)
 
 TAG_COLORS = [
@@ -119,12 +131,12 @@ def build_tag_tables(tag_map):
 
 GLOBAL_TAG_CORNERS, LOCAL_TAG_CORNERS, TAG_TRANSFORMS = build_tag_tables(TAG_MAP)
 
-def ippe_solution_to_world_pos(rvec, tvec, R_tw, t_tw):
+def ippe_solution_to_world_pos(rvec, tvec, R_tw, t_tw, cam_to_body_offset=CAMERA1_TO_BODY_OFFSET):
     """Converts single-tag local PnP pose to camera and body pose in world optical frame."""
     R_ct, _ = cv2.Rodrigues(rvec)
     R_wc = R_tw @ R_ct.T
     t_wc = R_tw @ (-R_ct.T @ tvec.reshape(3, 1)) + t_tw
-    t_wb = t_wc + R_wc @ CAMERA_TO_BODY_OFFSET.reshape(3, 1)
+    t_wb = t_wc + R_wc @ cam_to_body_offset.reshape(3, 1)
     return R_wc, t_wb, t_wc
 
 def draw_tag_overlay(display_frame, tag_id, corners_2d, color=None):
