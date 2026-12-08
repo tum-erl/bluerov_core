@@ -55,9 +55,25 @@ ekf_filter_node:
                   false, false, false, # roll,pitch,yaw
                   false, false, false, # vx,vy,vz
                   true,  true,  true, # vroll,vpitch,vyaw
-                  false, false, false] # ax,ay,az
+                  true, true, true] # ax,ay,az
 
     imu0_queue_size: 10
     imu0_differential: false
     imu0_relative: true
     imu0_remove_gravitational_acceleration: true
+
+    # --------------------------------------------------------------------------
+    # Αισθητήρας 3: Βάθος από Bar30 (/rov/depth_pose)
+    # --------------------------------------------------------------------------
+    # Τύπος μηνύματος: geometry_msgs/PoseWithCovarianceStamped
+    # Χρησιμοποιείται διαφορικά (pose1_differential: true) μόνο για τον άξονα Z,
+    # ώστε να δίνει ακριβείς μεταβολές βάθους χωρίς να απαιτείται z_offset με το Tag Map.
+    pose1: /rov/depth_pose
+    pose1_config: [false, false, true,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    pose1_queue_size: 10
+    pose1_differential: true  # only depth changes 
+    pose1_relative: false

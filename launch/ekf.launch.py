@@ -18,7 +18,19 @@ def generate_launch_description():
             arguments=['0', '0', '0', '0', '0', '0', 'rov', 'base_link']
         ),
 
-        # 2. Extended Kalman Filter (EKF) Node από το robot_localization
+        # 2. Depth Bridge Node (μετατρέπει /mavros/imu/static_pressure -> /rov/depth_pose)
+        Node(
+            package='bluerov_core',
+            executable='depth_node',
+            name='depth_node',
+            output='screen',
+            parameters=[{
+                'fluid_density': 1000.0,   # 1000.0 (δεξαμενή), 1025.0 (θάλασσα), 1.225 (αέρας)
+                'depth_variance': 0.0004,
+            }]
+        ),
+
+        # 3. Extended Kalman Filter (EKF) Node από το robot_localization
         Node(
             package='robot_localization',
             executable='ekf_node',

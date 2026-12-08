@@ -36,6 +36,7 @@ setup(
             'replay_data = bluerov_core.1replay_data_node:main',
             'replay_camera = bluerov_core.0replay_camera:main',
             'cov_matrix = bluerov_core.1cov_matrix:main',
+            'depth_node = bluerov_core.depth_node:main',
         ],
     },
 )

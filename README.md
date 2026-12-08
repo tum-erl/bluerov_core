@@ -181,11 +181,20 @@ You can also replay any standalone `.mp4` video *(captured with `bluerov_core/0t
 | `/rov/pose` | `geometry_msgs/PoseStamped` | Raw 6-DoF AprilTag pose in FLU world coordinates (published only when tags are visible) |
 | `/rov/pose_cov` | `geometry_msgs/PoseWithCovarianceStamped` | Raw 6-DoF AprilTag pose with dynamic distance & tag-count covariance (input to EKF) |
 | `/mavros/imu/data` | `sensor_msgs/Imu` | IMU orientation, angular velocity, and linear acceleration from MAVROS / `replay_data` |
+| `/mavros/imu/static_pressure` | `sensor_msgs/FluidPressure` | Raw Bar30 static pressure (Pa) from MAVROS |
+| `/rov/depth_pose` | `geometry_msgs/PoseWithCovarianceStamped` | Depth pose (Z) derived from static pressure (differential input to EKF) |
+| `/rov/depth_m` | `std_msgs/Float64` | Depth in meters relative to reference pressure $P_0$ |
 | `/rov/odometry/filtered` | `nav_msgs/Odometry` | Fused 30 Hz 6-DoF state estimation output from `robot_localization` (`ekf_node`) |
 | `/rov/tags_markers` | `visualization_msgs/MarkerArray` | 3D visual cubes of active AprilTags in the world |
 | `/rov/pose_human_readable`| `std_msgs/String` | Human-readable XYZ (m) and RPY (degrees) telemetry string |
 | `/robot_description` | `std_msgs/String` | BlueROV2 URDF description for 3D visualizers |
 | `/tf` / `/tf_static` | `tf2_msgs/TFMessage` | Dynamic ROV transforms and static tag locations |
+
+**Quick Pressure & Depth Monitoring:**
+```bash
+ros2 topic echo /mavros/imu/static_pressure   # Raw pressure (Pa)
+ros2 topic echo /rov/depth_m                  # Depth (m)
+```
 
 ---
 

@@ -64,9 +64,9 @@ def main(args=None):
     ax_pos.grid(axis="y", linestyle="--", alpha=0.4)
 
     bars_rot = ax_rot.bar(rot_labels, [0.0, 0.0, 0.0], color=["#e67e22", "#9b59b6", "#1abc9c"])
-    ax_rot.set_ylim(0.0, 50.0)
+    ax_rot.set_ylim(0.0, 35.0)
     ax_rot.set_ylabel("Std Dev (deg)")
-    ax_rot.set_title("Orientation Uncertainty (0 - 50 deg)")
+    ax_rot.set_title("Orientation Uncertainty (0 - 35 deg)")
     ax_rot.grid(axis="y", linestyle="--", alpha=0.4)
 
     def update(_frame):

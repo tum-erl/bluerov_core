@@ -24,7 +24,7 @@ from gi.repository import Gst
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
-from sensor_msgs.msg import Imu
+from sensor_msgs.msg import Imu, FluidPressure
 
 
 def find_latest_recording(base_dir="recordings"):
@@ -44,6 +44,7 @@ class ReplayDataNode(Node):
         self.declare_parameter("data_dir", "")
         self.declare_parameter("cam1_port", 5600)
         self.declare_parameter("imu_topic", "/mavros/imu/data")
+        self.declare_parameter("pressure_topic", "/mavros/imu/static_pressure")
         self.declare_parameter("imu_frame_id", "base_link")
         self.declare_parameter("loop", False)
         self.declare_parameter("playback_rate", 1.0)
@@ -51,6 +52,7 @@ class ReplayDataNode(Node):
         data_dir = self.get_parameter("data_dir").value
         self.cam1_port = int(self.get_parameter("cam1_port").value)
         self.imu_topic = self.get_parameter("imu_topic").value
+        self.pressure_topic = self.get_parameter("pressure_topic").value
         self.imu_frame_id = self.get_parameter("imu_frame_id").value
         self.loop = bool(self.get_parameter("loop").value) or ("--loop" in sys.argv) or ("-loop" in sys.argv)
         self.playback_rate = max(0.1, float(self.get_parameter("playback_rate").value))
@@ -64,14 +66,20 @@ class ReplayDataNode(Node):
         self.video_path = os.path.join(data_dir, "video.mp4")
         self.frames_csv_path = os.path.join(data_dir, "frames.csv")
         self.imu_csv_path = os.path.join(data_dir, "imu.csv")
+        self.pressure_csv_path = os.path.join(data_dir, "pressure.csv")
 
         for p in (self.video_path, self.frames_csv_path, self.imu_csv_path):
             if not os.path.exists(p):
                 raise FileNotFoundError(f"Missing required recording file: {p}")
 
-        # Load timestamps & IMU records into memory for jitter-free replay
+        # Load timestamps, IMU, and optional Pressure records into memory for jitter-free replay
         self.frame_timestamps = self._load_frame_timestamps(self.frames_csv_path)
         self.imu_records = self._load_imu_records(self.imu_csv_path)
+        self.pressure_records = (
+            self._load_pressure_records(self.pressure_csv_path)
+            if os.path.exists(self.pressure_csv_path)
+            else []
+        )
 
         # Inspect video dimensions
         cap_probe = cv2.VideoCapture(self.video_path)
@@ -84,7 +92,8 @@ class ReplayDataNode(Node):
         self.get_logger().info(
             f"Loaded recording '{self.data_dir}': "
             f"{len(self.frame_timestamps)} video frames ({self.width}x{self.height}), "
-            f"{len(self.imu_records)} IMU samples."
+            f"{len(self.imu_records)} IMU samples, "
+            f"{len(self.pressure_records)} pressure samples."
         )
 
         # RELIABLE QoS serves both RELIABLE (ekf_node) and BEST_EFFORT (imu_checker) subscribers
@@ -94,6 +103,7 @@ class ReplayDataNode(Node):
             depth=10
         )
         self.imu_pub = self.create_publisher(Imu, self.imu_topic, imu_qos)
+        self.pressure_pub = self.create_publisher(FluidPressure, self.pressure_topic, imu_qos)
 
         # Initialize GStreamer H.264 UDP sender
         Gst.init(None)
@@ -104,12 +114,16 @@ class ReplayDataNode(Node):
         self.is_running = True
         self.cycle_lock = threading.Lock()
         self.t0_wall = time.monotonic()
-        self.start_barrier = threading.Barrier(2)
+        num_threads = 3 if self.pressure_records else 2
+        self.start_barrier = threading.Barrier(num_threads)
 
         self.video_thread = threading.Thread(target=self._video_replay_loop, daemon=True)
         self.imu_thread = threading.Thread(target=self._imu_replay_loop, daemon=True)
         self.video_thread.start()
         self.imu_thread.start()
+        if self.pressure_records:
+            self.pressure_thread = threading.Thread(target=self._pressure_replay_loop, daemon=True)
+            self.pressure_thread.start()
 
     @staticmethod
     def _load_frame_timestamps(csv_path):
@@ -119,6 +133,19 @@ class ReplayDataNode(Node):
             for row in reader:
                 timestamps.append(float(row["t_rel_sec"]))
         return timestamps
+
+    @staticmethod
+    def _load_pressure_records(csv_path):
+        records = []
+        with open(csv_path, "r") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                records.append((
+                    float(row["t_rel_sec"]),
+                    float(row["fluid_pressure"]),
+                    float(row["variance"]),
+                ))
+        return records
 
     @staticmethod
     def _load_imu_records(csv_path):
@@ -279,6 +306,28 @@ class ReplayDataNode(Node):
 
             if not self.loop:
                 self.get_logger().info("IMU replay finished.")
+                break
+
+    def _pressure_replay_loop(self):
+        while rclpy.ok() and self.is_running:
+            if not self._sync_cycle_start(is_leader=False):
+                break
+
+            for t_rel, fluid_pressure, variance in self.pressure_records:
+                if not rclpy.ok() or not self.is_running:
+                    break
+                if not self._wait_until(t_rel):
+                    break
+
+                msg = FluidPressure()
+                msg.header.stamp = self.get_clock().now().to_msg()
+                msg.header.frame_id = self.imu_frame_id
+                msg.fluid_pressure = fluid_pressure
+                msg.variance = variance
+                self.pressure_pub.publish(msg)
+
+            if not self.loop:
+                self.get_logger().info("Pressure replay finished.")
                 break
 
     def destroy_node(self):

@@ -21,7 +21,7 @@ import cv2
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
-from sensor_msgs.msg import Imu
+from sensor_msgs.msg import Imu, FluidPressure
 
 from bluerov_core.camera1_node import GstVideoReceiver
 
@@ -32,10 +32,12 @@ class RecordDataNode(Node):
 
         self.declare_parameter("cam1_port", 5600)
         self.declare_parameter("imu_topic", "/mavros/imu/data")
+        self.declare_parameter("pressure_topic", "/mavros/imu/static_pressure")
         self.declare_parameter("output_dir", "recordings")
 
         self.cam1_port = self.get_parameter("cam1_port").value
         self.imu_topic = self.get_parameter("imu_topic").value
+        self.pressure_topic = self.get_parameter("pressure_topic").value
         base_out_dir = self.get_parameter("output_dir").value
 
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -45,6 +47,7 @@ class RecordDataNode(Node):
         self.video_path = os.path.join(self.session_dir, "video.mp4")
         self.frames_csv_path = os.path.join(self.session_dir, "frames.csv")
         self.imu_csv_path = os.path.join(self.session_dir, "imu.csv")
+        self.pressure_csv_path = os.path.join(self.session_dir, "pressure.csv")
 
         # Common monotonic time origin for exact synchronization
         self.t0 = time.monotonic()
@@ -53,8 +56,10 @@ class RecordDataNode(Node):
         # Counters & file handles
         self.frame_count = 0
         self.imu_count = 0
+        self.pressure_count = 0
         self.video_writer = None
         self.imu_lock = threading.Lock()
+        self.pressure_lock = threading.Lock()
 
         self.frames_file = open(self.frames_csv_path, "w", newline="")
         self.frames_writer = csv.writer(self.frames_file)
@@ -69,13 +74,20 @@ class RecordDataNode(Node):
             "ax", "ay", "az"
         ])
 
-        # Subscribe to IMU (BEST_EFFORT matches MAVROS sensor QoS, fallback compatible)
+        self.pressure_file = open(self.pressure_csv_path, "w", newline="")
+        self.pressure_writer = csv.writer(self.pressure_file)
+        self.pressure_writer.writerow(["t_rel_sec", "fluid_pressure", "variance"])
+
+        # Subscribe to IMU & Pressure (BEST_EFFORT matches MAVROS sensor QoS, fallback compatible)
         imu_qos = QoSProfile(
             reliability=ReliabilityPolicy.BEST_EFFORT,
             history=HistoryPolicy.KEEP_LAST,
             depth=50
         )
         self.imu_sub = self.create_subscription(Imu, self.imu_topic, self._imu_callback, imu_qos)
+        self.pressure_sub = self.create_subscription(
+            FluidPressure, self.pressure_topic, self._pressure_callback, imu_qos
+        )
 
         # Start Camera 1 GStreamer receiver
         self.get_logger().info(f"Recording session directory: {self.session_dir}")
@@ -106,6 +118,19 @@ class RecordDataNode(Node):
                 ])
                 self.imu_count += 1
 
+    def _pressure_callback(self, msg: FluidPressure):
+        if not self.is_running:
+            return
+        t_rel = time.monotonic() - self.t0
+        with self.pressure_lock:
+            if not self.pressure_file.closed:
+                self.pressure_writer.writerow([
+                    f"{t_rel:.6f}",
+                    f"{msg.fluid_pressure:.4f}",
+                    f"{msg.variance:.6f}",
+                ])
+                self.pressure_count += 1
+
     def _video_loop(self):
         while rclpy.ok() and self.is_running:
             frame, _ = self.video.get_latest_frame_blocking(timeout=0.2)
@@ -126,7 +151,11 @@ class RecordDataNode(Node):
 
     def _print_status(self):
         elapsed = time.monotonic() - self.t0
-        print(f"[REC {elapsed:6.1f}s] Frames: {self.frame_count:5d} | IMU msgs: {self.imu_count:6d}", flush=True)
+        print(
+            f"[REC {elapsed:6.1f}s] Frames: {self.frame_count:5d} | "
+            f"IMU msgs: {self.imu_count:6d} | Pressure msgs: {self.pressure_count:5d}",
+            flush=True
+        )
 
     def destroy_node(self):
         self.is_running = False
@@ -141,6 +170,10 @@ class RecordDataNode(Node):
             if not self.imu_file.closed:
                 self.imu_file.flush()
                 self.imu_file.close()
+        with self.pressure_lock:
+            if not self.pressure_file.closed:
+                self.pressure_file.flush()
+                self.pressure_file.close()
         if not self.frames_file.closed:
             self.frames_file.flush()
             self.frames_file.close()
