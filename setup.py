@@ -31,11 +31,9 @@ setup(
     entry_points={
         'console_scripts': [
             'bluerov_system = bluerov_core.system_container:main',
-            'imu_checker = bluerov_core.1imu_checker_node:main',
-            'record_data = bluerov_core.1record_data_node:main',
-            'replay_data = bluerov_core.1replay_data_node:main',
-            'replay_camera = bluerov_core.0replay_camera:main',
-            'cov_matrix = bluerov_core.1cov_matrix:main',
+            'record_data = bluerov_core.offline_tools.record_data_node:main',
+            'replay_data = bluerov_core.offline_tools.replay_data_node:main',
+            'cov_matrix = bluerov_core.vis_cov_matrix:main',
             'depth_node = bluerov_core.depth_node:main',
         ],
     },

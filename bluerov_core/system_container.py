@@ -14,7 +14,7 @@ os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
 from bluerov_core.common import SharedContext
 from bluerov_core.camera1_node import Camera1Node
 from bluerov_core.camera2_node import Camera2Node
-from bluerov_core.localization_node import LocalizationNode
+from bluerov_core.localization1_node import LocalizationNode
 from bluerov_core.annotated_publisher_node import AnnotatedPublisherNode
 
 
