@@ -62,5 +62,5 @@ def generate_launch_description():
         tgt_system_arg,
         tgt_component_arg,
         log_output_arg,
-        mavros_node
+        mavros_node,
     ])

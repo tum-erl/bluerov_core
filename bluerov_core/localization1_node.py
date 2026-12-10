@@ -386,37 +386,6 @@ class Localization1Node(Node):
                 self.pose_cov_pub.publish(pose_cov_msg)
                 self.pose_pub_count += 1
 
-                if self.publish_tf:
-                    # TF: world -> rov
-                    t_stamped_rov = TransformStamped()
-                    t_stamped_rov.header.stamp = now_stamp
-                    t_stamped_rov.header.frame_id = self.world_frame
-                    t_stamped_rov.child_frame_id = self.rov_frame
-                    t_stamped_rov.transform.translation.x = float(x_b)
-                    t_stamped_rov.transform.translation.y = float(y_b)
-                    t_stamped_rov.transform.translation.z = float(z_b)
-                    t_stamped_rov.transform.rotation.x = float(qx_r)
-                    t_stamped_rov.transform.rotation.y = float(qy_r)
-                    t_stamped_rov.transform.rotation.z = float(qz_r)
-                    t_stamped_rov.transform.rotation.w = float(qw_r)
-
-                    # TF: rov -> camera_optical_frame
-                    qx_c_cam, qy_c_cam, qz_c_cam, qw_c_cam = rotation_matrix_to_quaternion(R_OPTICAL_TO_BODY)
-                    cam_off_flu = R_OPTICAL_TO_BODY @ CAMERA1_TO_BODY_OFFSET.reshape(3, 1)
-                    t_stamped_cam = TransformStamped()
-                    t_stamped_cam.header.stamp = now_stamp
-                    t_stamped_cam.header.frame_id = self.rov_frame
-                    t_stamped_cam.child_frame_id = self.camera_frame
-                    t_stamped_cam.transform.translation.x = float(cam_off_flu[0])
-                    t_stamped_cam.transform.translation.y = float(cam_off_flu[1])
-                    t_stamped_cam.transform.translation.z = float(cam_off_flu[2])
-                    t_stamped_cam.transform.rotation.x = float(qx_c_cam)
-                    t_stamped_cam.transform.rotation.y = float(qy_c_cam)
-                    t_stamped_cam.transform.rotation.z = float(qz_c_cam)
-                    t_stamped_cam.transform.rotation.w = float(qw_c_cam)
-
-                    self.tf_broadcaster.sendTransform([t_stamped_rov, t_stamped_cam])
-
                 roll, pitch, yaw = rotation_matrix_to_rpy(self.last_R_wb_flu)
                 rpy_str = f"RPY: R={roll:+.1f}° P={pitch:+.1f}° Y={yaw:+.1f}°"
                 msg_str = f"[TRACKING | {mode_str}] ROV: X={x_b:+.3f}, Y={y_b:+.3f}, Z={z_b:+.3f} | {rpy_str}"
@@ -439,12 +408,10 @@ class Localization1Node(Node):
                     raw_pos, _ = self.current_pose
                     x_b, y_b, z_b = raw_pos
                     print(
-                        f"[Pose: {pose_hz:4.1f} Hz] Tags: {num_tags} | "
+                        f"[Cam1 | Pose: {pose_hz:4.1f} Hz] Tags: {num_tags} | "
                         f"ROV FLU: X={x_b:+.3f}, Y={y_b:+.3f}, Z={z_b:+.3f} | {mode_str}",
                         flush=True,
                     )
-                else:
-                    print(f"[Pose: {pose_hz:4.1f} Hz] Tags: {num_tags} | ROV FLU: NO POSE", flush=True)
 
     def destroy_node(self):
         self.is_running = False

@@ -14,12 +14,12 @@ import numpy as np
 # ==============================================================================
 # ΡΥΘΜΙΣΕΙΣ CHECKERBOARD & PATHS
 # ==============================================================================
-CAMERA_ID = 1                           # Change to 1 or 2 depending on which camera is being calibrated
+CAMERA_ID = 2                           # Change to 1 or 2 depending on which camera is being calibrated
 CHECKERBOARD_INTERNAL_CORNERS = (7, 5)  # Number of internal corners in the checkerboard pattern (columns, rows)
 SQUARE_SIZE_METERS = 0.040              # Size of the square in meters
 
-# Absolute path for the images
-IMAGES_DIR = "/root/ros2_ws/BLUEROV_PHOTOS/selected_photos"
+# If it stays empty (""), it will use the most recent directory in recordings/calibration_*
+CALIBRATION_SOURCE = "recordings/calibration_cam2"
 
 # Αποθήκευση του txt αρχείου στον ίδιο φάκελο όπου βρίσκεται το τρέχον script
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -36,14 +36,26 @@ def main():
     objpoints = []
     imgpoints = []
 
-    search_path = os.path.join(IMAGES_DIR, "*.[jJ][pP]*[gG]")
-    images = sorted(glob.glob(search_path))
+    images_dir = CALIBRATION_SOURCE
+    if not images_dir:
+        calib_dirs = sorted(
+            d for d in glob.glob(os.path.join("recordings", "calibration_*")) if os.path.isdir(d)
+        )
+        if not calib_dirs:
+            print("[!] Δεν βρέθηκε φάκελος recordings/calibration_*. Όρισε το CALIBRATION_SOURCE.")
+            return
+        images_dir = calib_dirs[-1]
+
+    images = sorted(
+        glob.glob(os.path.join(images_dir, "*.png"))
+        + glob.glob(os.path.join(images_dir, "*.[jJ][pP]*[gG]"))
+    )
 
     if not images:
-        print(f"[!] Δεν βρέθηκαν εικόνες στο: {IMAGES_DIR}")
+        print(f"[!] Δεν βρέθηκαν εικόνες (.png/.jpg) στο: {images_dir}")
         return
 
-    print(f"[*] Βρέθηκαν {len(images)} εικόνες στο {IMAGES_DIR}. Έναρξη επεξεργασίας...")
+    print(f"[*] Βρέθηκαν {len(images)} εικόνες στο {images_dir} (Cam{CAMERA_ID}). Έναρξη επεξεργασίας...")
 
     gray_shape = None
     successful_frames = 0

@@ -104,7 +104,7 @@ class AnnotatedPublisherNode(Node):
                 scaled_corners = corners.copy()
                 scaled_corners[:, 0] *= scale_x
                 scaled_corners[:, 1] *= scale_y
-                color = (0, 0, 255) if tag_id == REFERENCE_TAG_ID else (0, 255, 0)
+                color = (0, 128, 0) if tag_id == REFERENCE_TAG_ID else (0, 255, 0)
                 draw_tag_overlay(small_cam1, tag_id, scaled_corners, color=color)
 
             comp_annotated = make_compressed_msg(
@@ -136,7 +136,7 @@ class AnnotatedPublisherNode(Node):
 
             for tag_id, corners in detected_tags.items():
                 scaled_corners = corners * scale
-                color = (0, 255, 0) if tag_id == REFERENCE_TAG_ID else None
+                color = (0, 128, 0) if tag_id == REFERENCE_TAG_ID else (0, 255, 0)
                 draw_tag_overlay(small_cam2, tag_id, scaled_corners, color=color)
 
             comp_annotated = make_compressed_msg(

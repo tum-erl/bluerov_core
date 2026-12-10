@@ -39,16 +39,24 @@ from bluerov_core.common import (
     BIG_TAG_SIZE,
     SMALL_TAG_SIZE,
     TAG_MAP,
-    K,
-    D,
+    K1, D1,
+    K2, D2,
     rotation_matrix_to_rpy,
     rotation_matrix_to_quaternion,
 )
 
+# ==============================================================================
+# SETTINGS
+# ==============================================================================
+CAMERA_ID = 1       # 1 -> (K1, D1), 2 -> (K2, D2) from common.py
+DEFAULT_IMAGES_DIR = "recordings/calibration_new_tag_map"  # empty = automatically the most recent calibration_* dir
 
-def find_latest_video():
+K, D = (K1, D1) if CAMERA_ID == 1 else (K2, D2)
+
+
+def find_latest_images_dir():
     candidates = sorted(
-        glob.glob("recordings/*.mp4") + glob.glob("recordings/rec_*/video.mp4")
+        d for d in glob.glob(os.path.join("recordings", "calibration_*")) if os.path.isdir(d)
     )
     return candidates[-1] if candidates else None
 
@@ -172,27 +180,30 @@ def solve_tag_pose_unambiguous(tag_id, corners, max_reproj_err=1.5, min_err_rati
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Calibrate 3D AprilTag TAG_MAP from a video.")
-    parser.add_argument("--video", type=str, default="", help="Path to .mp4 video (default: latest in recordings/)")
+    parser = argparse.ArgumentParser(description="Calibrate 3D AprilTag TAG_MAP from calibration images.")
+    parser.add_argument("--images", type=str, default="", help="Path to directory with .png/.jpg images")
     parser.add_argument("--ref_tag", type=int, default=REFERENCE_TAG_ID, help=f"Reference origin tag ID (default: {REFERENCE_TAG_ID})")
-    parser.add_argument("--step", type=int, default=2, help="Process every N-th frame for speed (default: 2)")
+    parser.add_argument("--step", type=int, default=1, help="Process every N-th image (default: 1)")
     parser.add_argument("--quad_decimate", type=float, default=1.0, help="AprilTag quad_decimate (1.0 = max accuracy)")
     parser.add_argument("--min_pairs", type=int, default=5, help="Minimum co-visible frames required per tag pair (default: 5)")
     args = parser.parse_args()
 
-    video_path = args.video or find_latest_video()
-    if not video_path or not os.path.exists(video_path):
-        print("[!] No video found. Pass --video <path_to_mp4>", file=sys.stderr)
+    images_dir = args.images or DEFAULT_IMAGES_DIR or find_latest_images_dir()
+    if not images_dir or not os.path.isdir(images_dir):
+        print("[!] No images directory found. Pass --images <path_to_dir> or set DEFAULT_IMAGES_DIR.", file=sys.stderr)
         sys.exit(1)
 
-    cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        print(f"[!] Could not open video: {video_path}", file=sys.stderr)
+    image_paths = sorted(
+        glob.glob(os.path.join(images_dir, "*.png"))
+        + glob.glob(os.path.join(images_dir, "*.[jJ][pP]*[gG]"))
+    )
+    if not image_paths:
+        print(f"[!] No .png/.jpg images found in: {images_dir}", file=sys.stderr)
         sys.exit(1)
 
-    total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    print(f"[+] Analyzing '{video_path}' ({total_frames} frames, step={args.step}, ref_tag={args.ref_tag})...")
-    print(f"[+] Using camera intrinsics FX={K[0,0]:.2f}, FY={K[1,1]:.2f} from common.py")
+    total_frames = len(image_paths)
+    print(f"[+] Analyzing '{images_dir}' ({total_frames} images, step={args.step}, ref_tag={args.ref_tag})...")
+    print(f"[+] Using Cam{CAMERA_ID} intrinsics FX={K[0,0]:.2f}, FY={K[1,1]:.2f} from common.py")
 
     detector = apriltag.Detector(
         families=TAG_FAMILY,
@@ -208,40 +219,38 @@ def main():
     frame_idx = 0
     processed = 0
 
-    while True:
-        ret, frame = cap.read()
-        if not ret or frame is None:
-            break
+    for frame_idx, img_path in enumerate(image_paths):
+        if frame_idx % args.step != 0:
+            continue
+        frame = cv2.imread(img_path)
+        if frame is None:
+            continue
 
-        if frame_idx % args.step == 0:
-            processed += 1
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            detections = detector.detect(gray)
+        processed += 1
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        detections = detector.detect(gray)
 
-            tag_poses_cam = {}
-            for d in detections:
-                T_ct = solve_tag_pose_unambiguous(d.tag_id, d.corners)
-                if T_ct is not None:
-                    tag_poses_cam[d.tag_id] = T_ct
-                    seen_tags.add(d.tag_id)
+        tag_poses_cam = {}
+        for d in detections:
+            T_ct = solve_tag_pose_unambiguous(d.tag_id, d.corners)
+            if T_ct is not None:
+                tag_poses_cam[d.tag_id] = T_ct
+                seen_tags.add(d.tag_id)
 
-            tag_ids = sorted(tag_poses_cam.keys())
-            for i in range(len(tag_ids)):
-                for j in range(i + 1, len(tag_ids)):
-                    a, b = tag_ids[i], tag_ids[j]
-                    T_ca = tag_poses_cam[a]
-                    T_cb = tag_poses_cam[b]
-                    T_ab = invert_transform(T_ca) @ T_cb
-                    pairwise_obs[(a, b)].append(T_ab)
-                    pairwise_obs[(b, a)].append(invert_transform(T_ab))
+        tag_ids = sorted(tag_poses_cam.keys())
+        for i in range(len(tag_ids)):
+            for j in range(i + 1, len(tag_ids)):
+                a, b = tag_ids[i], tag_ids[j]
+                T_ca = tag_poses_cam[a]
+                T_cb = tag_poses_cam[b]
+                T_ab = invert_transform(T_ca) @ T_cb
+                pairwise_obs[(a, b)].append(T_ab)
+                pairwise_obs[(b, a)].append(invert_transform(T_ab))
 
-            if processed % 100 == 0:
-                print(f"    Processed {frame_idx}/{total_frames} frames | Seen tags: {sorted(seen_tags)}")
+        if processed % 100 == 0:
+            print(f"    Processed {frame_idx + 1}/{total_frames} images | Seen tags: {sorted(seen_tags)}")
 
-        frame_idx += 1
-
-    cap.release()
-    print(f"[+] Finished scanning {frame_idx} frames. Detected tags: {sorted(seen_tags)}")
+    print(f"[+] Finished scanning {total_frames} images. Detected tags: {sorted(seen_tags)}")
 
     if args.ref_tag not in seen_tags:
         print(f"[!] Reference tag {args.ref_tag} was never unambiguously detected in the video!", file=sys.stderr)

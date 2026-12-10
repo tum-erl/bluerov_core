@@ -18,7 +18,7 @@ class DepthNode(Node):
 
         # Parameters
         # fluid_density: 1000.0 kg/m^3 (freshwater tank), 1025.0 (seawater), 1.225 (air)
-        self.declare_parameter("fluid_density", 1000.0)
+        self.declare_parameter("fluid_density", 1225.0)
         self.declare_parameter("gravity", 9.80665)
         self.declare_parameter("reference_pressure", 0.0)  # <= 0.0: auto-calibrate from first msg
         self.declare_parameter("depth_variance", 0.0004)   # (0.02 m)^2

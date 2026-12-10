@@ -55,7 +55,7 @@ ekf_filter_node:
                   false, false, false, # roll,pitch,yaw
                   false, false, false, # vx,vy,vz
                   true,  true,  true, # vroll,vpitch,vyaw
-                  true, true, true] # ax,ay,az
+                  false, false, false] # ax,ay,az
 
     imu0_queue_size: 10
     imu0_differential: false

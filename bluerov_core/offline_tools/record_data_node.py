@@ -46,7 +46,7 @@ class RecordDataNode(Node):
         self.session_dir = os.path.join(base_out_dir, f"rec_{timestamp_str}")
         os.makedirs(self.session_dir, exist_ok=True)
 
-        self.video_path = os.path.join(self.session_dir, "video.mp4")
+        self.video_path = os.path.join(self.session_dir, "video1.mp4")
         self.frames_csv_path = os.path.join(self.session_dir, "frames.csv")
         self.video2_path = os.path.join(self.session_dir, "video2.mp4")
         self.frames2_csv_path = os.path.join(self.session_dir, "frames2.csv")

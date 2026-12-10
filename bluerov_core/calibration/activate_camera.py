@@ -28,7 +28,8 @@ from gi.repository import Gst
 # Επιλογές: 'tagStandard41h12', 'tag36h11', 'tag25h9', 'tag16h5', 'tagCircle21h7', κ.λπ.
 TAG_FAMILY = "tagStandard41h12"
 
-UDP_PORT = 5600
+CAM1_PORT = 5600
+CAM2_PORT = 5604
 
 
 # ==============================================================================
@@ -125,6 +126,15 @@ class Video:
             self.latest_frame = None  # Consume frame
             return frame
 
+    def get_latest_frame_nowait(self):
+        """Επιστρέφει το τελευταίο frame αν υπάρχει, αλλιώς None χωρίς να μπλοκάρει."""
+        with self.condition:
+            if self.latest_frame is None:
+                return None
+            frame = self.latest_frame
+            self.latest_frame = None
+            return frame
+
     def stop(self):
         self.running = False
         with self.condition:
@@ -146,76 +156,87 @@ def main():
         refine_edges=1,
     )
 
-    print(f"[*] Αναμονή για ροή βίντεο στη θύρα UDP {UDP_PORT}...")
+    print(f"[*] Αναμονή για ροή βίντεο στις θύρες UDP {CAM1_PORT} (Cam1) & {CAM2_PORT} (Cam2)...")
     print("[*] Πατήστε 'q' ή 'ESC' στο παράθυρο προβολής για έξοδο.")
 
-    video = Video(port=UDP_PORT)
-    window_name = f"BlueROV2 AprilTag Detection ({TAG_FAMILY})"
-    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+    streams = []
+    for label, port in [("Cam1", CAM1_PORT), ("Cam2", CAM2_PORT)]:
+        try:
+            vid = Video(port=port)
+            win = f"BlueROV2 {label} ({port}) - {TAG_FAMILY}"
+            streams.append({
+                "label": label,
+                "port": port,
+                "video": vid,
+                "window": win,
+                "first_frame": True,
+                "window_created": False,
+            })
+        except Exception as e:
+            print(f"[!] Αδυναμία εκκίνησης {label} (port {port}): {e}")
 
-    first_frame = True
+    def _draw_tags(gray_frame):
+        tags = detector.detect(gray_frame)
+        display_frame = cv2.cvtColor(gray_frame, cv2.COLOR_GRAY2BGR)
+        for tag in tags:
+            corners = tag.corners.astype(int)
+            cv2.polylines(
+                display_frame,
+                [corners.reshape((-1, 1, 2))],
+                isClosed=True,
+                color=(0, 255, 0),
+                thickness=3,
+            )
+            cx, cy = int(tag.center[0]), int(tag.center[1])
+            cv2.circle(display_frame, (cx, cy), 5, (0, 0, 255), -1)
+            text_origin = (corners[0][0], max(0, corners[0][1] - 10))
+            cv2.putText(
+                display_frame,
+                f"ID: {tag.tag_id}",
+                text_origin,
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 255, 0),
+                2,
+                cv2.LINE_AA,
+            )
+        return display_frame
+
     try:
         while True:
-            gray_frame = video.get_latest_frame_blocking()
-            if gray_frame is None:
-                if not video.running:
+            any_frame = False
+            for s in streams:
+                gray_frame = s["video"].get_latest_frame_nowait()
+                if gray_frame is None:
+                    continue
+                any_frame = True
+
+                if s["first_frame"]:
+                    print(f"[+] {s['label']} ({s['port']}): Ελήφθησαν δεδομένα! Ανάλυση: {gray_frame.shape[1]}x{gray_frame.shape[0]}")
+                    s["first_frame"] = False
+
+                if not s["window_created"]:
+                    cv2.namedWindow(s["window"], cv2.WINDOW_NORMAL)
+                    s["window_created"] = True
+
+                cv2.imshow(s["window"], _draw_tags(gray_frame))
+
+            if not any_frame:
+                time.sleep(0.01)
+
+            if any(s["window_created"] for s in streams):
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord("q") or key == 27:
                     break
-                continue
-
-            if first_frame:
-                print(f"[+] Ελήφθησαν δεδομένα! Ανάλυση: {gray_frame.shape[1]}x{gray_frame.shape[0]}")
-                first_frame = False
-
-            # 1. Εντοπισμός των tags απευθείας στο Grayscale frame
-            tags = detector.detect(gray_frame)
-
-            # 2. Μετατροπή σε BGR αποκλειστικά για την απεικόνιση έγχρωμων σχεδίων
-            display_frame = cv2.cvtColor(gray_frame, cv2.COLOR_GRAY2BGR)
-
-            # 3. Σχεδίαση πράσινου περιγράμματος γύρω από κάθε tag
-            for tag in tags:
-                # Οι κορυφές έρχονται ως float32 (4, 2)
-                corners = tag.corners.astype(int)
-
-                # Σχεδίαση του περιγράμματος (κλειστό πολύγωνο, πράσινο χρώμα BGR: (0, 255, 0), πάχος 3px)
-                cv2.polylines(
-                    display_frame,
-                    [corners.reshape((-1, 1, 2))],
-                    isClosed=True,
-                    color=(0, 255, 0),
-                    thickness=3,
-                )
-
-                # Σχεδίαση του κέντρου του tag (κόκκινη κουκκίδα)
-                cx, cy = int(tag.center[0]), int(tag.center[1])
-                cv2.circle(display_frame, (cx, cy), 5, (0, 0, 255), -1)
-
-                # Αναγραφή του Tag ID πάνω από το tag
-                label = f"ID: {tag.tag_id}"
-                text_origin = (corners[0][0], max(0, corners[0][1] - 10))
-                cv2.putText(
-                    display_frame,
-                    label,
-                    text_origin,
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (0, 255, 0),
-                    2,
-                    cv2.LINE_AA,
-                )
-
-            # Προβολή του αποτελέσματος
-            cv2.imshow(window_name, display_frame)
-
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord("q") or key == 27:
-                break
+            else:
+                time.sleep(0.02)
 
     except KeyboardInterrupt:
         print("\n[*] Διακοπή από τον χρήστη (Ctrl+C).")
     finally:
         print("[*] Τερματισμός GStreamer και κλείσιμο παραθύρων...")
-        video.stop()
+        for s in streams:
+            s["video"].stop()
         cv2.destroyAllWindows()
         sys.exit(0)
 
