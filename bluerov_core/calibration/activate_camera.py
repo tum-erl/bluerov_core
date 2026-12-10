@@ -6,9 +6,13 @@ BlueROV2 Direct Video Stream Viewer with AprilTag Detection
 - Σχεδιάζει πράσινο τετράγωνο γύρω από κάθε tag και αναγράφει το Tag ID.
 """
 
+import os
 import sys
 import threading
 import time
+
+os.environ.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+
 import cv2
 import gi
 import numpy as np

@@ -99,9 +99,7 @@ class Localization2Node(Node):
         static_transforms = []
         now = self.get_clock().now().to_msg()
 
-        # Primary Camera: rov -> camera_optical_frame
-        t_cam1 = TransformStamped()
-        t_cam1.header.stamp = now
+        # Secondary Camera: rov -> camera2_optical_frame
         t_cam2 = TransformStamped()
         t_cam2.header.stamp = now
         t_cam2.header.frame_id = self.rov_frame
