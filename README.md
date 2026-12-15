@@ -48,112 +48,92 @@ source install/setup.bash
 
 ---
 
-## 2. Live Operation (Connected to BlueROV2)
+## 2. Live Operation with EKF (Connected to BlueROV2)
 
-When connected to the physical BlueROV2, you can launch the system according to your operational needs:
+When connected to the physical BlueROV2, run the full visual-inertial + depth EKF pipeline:
 
-### Option A: All-in-One Master Launch (Recommended for full operation)
-Starts the entire system (Core Localization + 3D URDF + Foxglove Bridge) in a single command:
-```bash
-ros2 launch bluerov_core system.launch.py
-```
-
-### Option B: Decoupled Operation (Headless & On-Demand UI)
-
-#### Terminal 1: Core Localization (Headless)
-Runs only the cameras, AprilTag PnP localization, and pose publishing:
-```bash
-ros2 launch bluerov_core localization.launch.py
-```
-*Optional parameters:*
-```bash
-ros2 launch bluerov_core localization.launch.py cam1_port:=5600 cam2_port:=5604 enable_cam2:=true
-```
-
-#### Terminal 2: Visualization & Foxglove Bridge
-Publishes the robot URDF model and starts the Foxglove WebSocket bridge (`ws://localhost:8765`):
-```bash
-ros2 launch bluerov_core visualization.launch.py
-```
-
-### Option C: Full Sensor Fusion (AprilTags + MAVROS IMU + EKF)
-
-1. **Terminal 1** (MAVROS link to BlueROV2 autopilot over UDP `14550`):
+1. **Terminal 1** (MAVROS link to BlueROV2 autopilot over UDP `14550`, automatically sets 30 Hz stream rate):
    ```bash
    ros2 launch bluerov_core mavros.launch.py
    ```
-   *(Optional: verify live IMU telemetry in another terminal with `ros2 run bluerov_core imu_checker`)*
 
-2. **Terminal 2** (Vision & AprilTags — disable vision TF so EKF is the sole `world -> rov` TF broadcaster):
+2. **Terminal 2** (Vision, Dual-Camera AprilTag Localization, URDF & Foxglove Bridge):
    ```bash
-   ros2 launch bluerov_core localization.launch.py publish_tf:=false
+   ros2 launch bluerov_core system.launch.py
    ```
 
-3. **Terminal 3** (Extended Kalman Filter — fuses `/rov/pose_cov` + `/mavros/imu/data`):
+3. **Terminal 3** (Depth Bridge + Extended Kalman Filter — fuses `/rov/cam1/pose_cov`, `/rov/cam2/pose_cov`, `/rov/depth_pose`, and `/mavros/imu/data`):
    ```bash
    ros2 launch bluerov_core ekf.launch.py
    ```
 
-4. **Terminal 4** (Optional — 3D URDF & Foxglove Bridge):
-   ```bash
-   ros2 launch bluerov_core visualization.launch.py
-   ```
+> **Note (Decoupled Launch):** Instead of `system.launch.py`, you can launch vision and visualization separately using `ros2 launch bluerov_core localization.launch.py` and `ros2 launch bluerov_core visualization.launch.py`.
+
+> **Note (Running without IMU or Depth Sensor):** If IMU or depth telemetry is unavailable, open `config/ekf.yaml` and set all entries of `imu0_config` (for IMU) or `pose1_config` (for depth) to `false` (or comment out the `imu0` / `pose1` blocks). The EKF will cleanly continue fusing the remaining active sensors.
 
 ---
 
-## 3. Recording & Offline Testing
+## 3. Offline Replay with EKF
 
-### A. Synchronized Camera 1 + IMU Recording (on the BlueROV2)
-Records Camera 1 video (`video.mp4`), frame timestamps (`frames.csv`), and MAVROS IMU telemetry (`imu.csv`) on a common clock into `recordings/rec_<YYYYMMDD_HHMMSS>/`:
+Replays a recorded dataset (`video.mp4`, `video2.mp4`, `imu.csv`, `pressure.csv`) synchronously on a shared timeline so you can test the full EKF pipeline offline:
 
-1. **Terminal 1** (Start MAVROS):
-   ```bash
-   ros2 launch bluerov_core mavros.launch.py
-   ```
-2. **Terminal 2** (Start synchronized recorder — press `Ctrl+C` to stop & save):
-   ```bash
-   ros2 run bluerov_core record_data
-   ```
-
-### B. Full EKF Offline Replay (Camera 1 + IMU)
-Replays a recorded session synchronously — streaming H.264 UDP video to `127.0.0.1:5600` and publishing `/mavros/imu/data` — so you can test the entire EKF pipeline offline:
-
-1. **Terminal 1** (Start synchronized replayer — automatically picks the latest `recordings/rec_*` folder):
+1. **Terminal 1** (Synchronized Replayer — automatically picks the latest `recordings/rec_*` folder):
    ```bash
    ros2 run bluerov_core replay_data --ros-args -p loop:=true
    ```
    *(To specify a recording: `-p data_dir:=recordings/rec_YYYYMMDD_HHMMSS`)*
 
-2. **Terminal 2** (Vision & AprilTags with `publish_tf:=false`):
+2. **Terminal 2** (Vision, Dual-Camera AprilTag Localization, URDF & Foxglove Bridge):
    ```bash
-   ros2 launch bluerov_core localization.launch.py enable_cam2:=false publish_tf:=false
+   ros2 launch bluerov_core system.launch.py
    ```
 
-3. **Terminal 3** (Extended Kalman Filter):
+3. **Terminal 3** (Depth Bridge + Extended Kalman Filter):
    ```bash
    ros2 launch bluerov_core ekf.launch.py
    ```
 
-4. **Terminal 4** (Optional — Foxglove Visualization):
-   ```bash
-   ros2 launch bluerov_core visualization.launch.py
-   ```
+> **Note:** As in live operation, you can replace `system.launch.py` with `localization.launch.py` + `visualization.launch.py`, and disable any missing sensor in `config/ekf.yaml` by setting its `*_config` array to `false`.
 
-### C. Camera-Only Offline Replay (Vision Only)
-You can also replay any standalone `.mp4` video *(captured with `bluerov_core/0take_video.py`)* without IMU/EKF:
+---
 
-1. **Terminal 1** (Start simulated Camera 1 stream):
-   ```bash
-   ros2 run bluerov_core replay_camera --loop
-   ```
-   *(Or specify a file: `ros2 run bluerov_core replay_camera --video recordings/video_tag2_only.mp4 --loop`)*
+## 4. Calibration & Offline Tools
 
-2. **Terminal 2** (Launch vision & Foxglove):
-   ```bash
-   ros2 launch bluerov_core system.launch.py enable_cam2:=false
-   ```
+### Calibration Scripts (`bluerov_core/calibration/`)
+- **Live Dual-Camera AprilTag Preview** (ports `5600` & `5604`, safe if one camera is disconnected):
+  ```bash
+  python3 bluerov_core/calibration/activate_camera.py
+  ```
+- **Capture Calibration Frames** (set `CAMERA_ID = 1` or `2` and `SAVE_HZ` at the top of the script; saves to `recordings/calibration_<YYYYMMDD_HHMMSS>/`):
+  ```bash
+  python3 bluerov_core/calibration/take_video.py
+  ```
+- **Camera Intrinsics Calibration** (set `CAMERA_ID = 1` or `2` and `CALIBRATION_SOURCE` at the top; outputs `K1/D1` or `K2/D2` to `.txt` for `common.py`):
+  ```bash
+  python3 bluerov_core/calibration/calibrate_camera.py
+  ```
+- **Automatic 3D Tag-Map Calibration** (set `CAMERA_ID = 1` or `2` and `DEFAULT_VIDEO` at the top, or pass `--video`):
+  ```bash
+  python3 bluerov_core/calibration/calibrate_tag_map.py --video recordings/rec_.../video.mp4
+  ```
 
-> **Note:** Before running either Live Operation or Offline Testing, make sure you have selected the appropriate camera calibration parameters (**air** vs **water**) inside `bluerov_core/common.py`.
+### Offline & Visualization Tools
+- **Synchronized Data Recorder** (records Cam1 `5600`, Cam2 `5604`, MAVROS IMU, and Bar30 pressure into `recordings/rec_<YYYYMMDD_HHMMSS>/`):
+  ```bash
+  ros2 run bluerov_core record_data
+  ```
+- **Synchronized Data Replayer**:
+  ```bash
+  ros2 run bluerov_core replay_data --ros-args -p loop:=true
+  ```
+- **Real-Time Covariance Bar Chart (10 Hz)** (displays position std dev in cm and orientation std dev in deg):
+  ```bash
+  ros2 run bluerov_core cov_matrix
+  # Or for Camera 2:
+  ros2 run bluerov_core cov_matrix --ros-args -p topic:=/rov/cam2/pose_cov
+  ```
+
+> **Note:** Before running Live Operation or Offline Replay, make sure you have selected the appropriate camera calibration parameters (**air** vs **water**) inside `bluerov_core/common.py`.
 
 ---
 
