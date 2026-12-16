@@ -25,6 +25,7 @@ from bluerov_core.camera2_node import Camera2Node
 from bluerov_core.localization1_node import Localization1Node
 from bluerov_core.localization2_node import Localization2Node
 from bluerov_core.annotated_publisher_node import AnnotatedPublisherNode
+from bluerov_core.depth_node import DepthNode
 
 
 class TagMapPublisherNode(Node):
@@ -122,6 +123,7 @@ def main(args=None):
         cam2_buffer=shared_ctx.cam2_buffer,
         cam2_detections=shared_ctx.cam2_detections
     )
+    depth_node = DepthNode()
 
     # 3. Add all nodes to a MultiThreadedExecutor
     executor = MultiThreadedExecutor(num_threads=8)
@@ -131,6 +133,7 @@ def main(args=None):
     executor.add_node(loc2_node)
     executor.add_node(tag_map_node)
     executor.add_node(annotated_node)
+    executor.add_node(depth_node)
 
     try:
         executor.spin()
@@ -143,6 +146,7 @@ def main(args=None):
         loc2_node.destroy_node()
         tag_map_node.destroy_node()
         annotated_node.destroy_node()
+        depth_node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
 

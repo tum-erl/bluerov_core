@@ -187,12 +187,12 @@ class ReplayDataNode(Node):
     def _create_gst_sender(self, width, height, port, label):
         # Try x264enc first (gstreamer1.0-plugins-ugly), fallback to avenc_h264 (gstreamer1.0-libav)
         encoders = [
-            "x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30",
+            "x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30 threads=2",
             "avenc_h264",
         ]
         for enc in encoders:
             cmd = (
-                f"appsrc name=src is-live=true format=time "
+                f"appsrc name=src is-live=true format=time block=false max-buffers=2 leaky-type=downstream "
                 f"caps=video/x-raw,format=BGR,width={width},height={height},framerate=30/1 ! "
                 f"videoconvert ! video/x-raw,format=I420 ! "
                 f"{enc} ! rtph264pay config-interval=1 pt=96 ! "
@@ -268,10 +268,12 @@ class ReplayDataNode(Node):
 
                 if self.appsrc is not None:
                     data = frame.tobytes()
-                    buf = Gst.Buffer.new_wrapped(data)
+                    buf = Gst.Buffer.new_allocate(None, len(data), None)
+                    buf.fill(0, data)
                     buf.pts = pts_base_ns + int((t_rel / self.playback_rate) * Gst.SECOND)
                     buf.duration = int((1.0 / 30.0 / self.playback_rate) * Gst.SECOND)
                     self.appsrc.emit("push-buffer", buf)
+                    del data, buf
 
                 frame_idx += 1
 
@@ -304,10 +306,12 @@ class ReplayDataNode(Node):
 
                 if self.appsrc2 is not None:
                     data = frame.tobytes()
-                    buf = Gst.Buffer.new_wrapped(data)
+                    buf = Gst.Buffer.new_allocate(None, len(data), None)
+                    buf.fill(0, data)
                     buf.pts = pts_base_ns + int((t_rel / self.playback_rate) * Gst.SECOND)
                     buf.duration = int((1.0 / 30.0 / self.playback_rate) * Gst.SECOND)
                     self.appsrc2.emit("push-buffer", buf)
+                    del data, buf
 
                 frame_idx += 1
 
