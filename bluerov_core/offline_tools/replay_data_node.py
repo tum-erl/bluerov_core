@@ -65,7 +65,8 @@ class ReplayDataNode(Node):
                 raise RuntimeError("No recording found in 'recordings/'. Provide -p data_dir:=<path>.")
 
         self.data_dir = data_dir
-        self.video_path = os.path.join(data_dir, "video.mp4")
+        video1_candidate = os.path.join(data_dir, "video1.mp4")
+        self.video_path = video1_candidate if os.path.exists(video1_candidate) else os.path.join(data_dir, "video.mp4")
         self.frames_csv_path = os.path.join(data_dir, "frames.csv")
         self.video2_path = os.path.join(data_dir, "video2.mp4")
         self.frames2_csv_path = os.path.join(data_dir, "frames2.csv")

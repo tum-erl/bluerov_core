@@ -40,6 +40,8 @@ source install/setup.bash
 To open additional terminals inside the same running container, run inside the new terminal:
 ```bash
 docker exec -it ros2_container bash
+```
+```bash
 source install/setup.bash
 ```
 
